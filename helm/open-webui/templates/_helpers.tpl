@@ -1,3 +1,6 @@
+{{/*
+Allow the release namespace to be overridden for multi-namespace deployments in combined charts
+*/}}
 {{- define "open-webui.namespace" -}}
   {{- if .Values.namespaceOverride -}}
     {{- .Values.namespaceOverride -}}
@@ -6,32 +9,84 @@
   {{- end -}}
 {{- end -}}
 
+{{/*
+Set the name of the Open WebUI resources
+*/}}
 {{- define "open-webui.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end -}}
 
+{{/*
+Create a default fully qualified app name.
+We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
+If release name contains chart name it will be used as a full name.
+*/}}
+{{- define "open-webui.fullname" -}}
+{{- if .Values.fullnameOverride -}}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default .Chart.Name .Values.nameOverride -}}
+{{- if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Set the name of the integrated Ollama resources
+*/}}
 {{- define "ollama.name" -}}
 open-webui-ollama
 {{- end -}}
 
-{{- define "pipelines.name" -}}
-open-webui-pipelines
-{{- end -}}
-
+{{/*
+Constructs a semicolon-separated string of Ollama API endpoint URLs from the ollamaUrls list 
+defined in the values.yaml file
+*/}}
 {{- define "ollamaUrls" -}}
 {{- if .Values.ollamaUrls }}
 {{- join ";" .Values.ollamaUrls | trimSuffix "/" }}
 {{- end }}
 {{- end }}
 
+{{/*
+Generates the URL for accessing the Ollama service within the Kubernetes cluster when the 
+ollama.enabled value is set to true, which means that the Ollama Helm chart is being installed 
+as a dependency of the Open WebUI chart
+*/}}
 {{- define "ollamaLocalUrl" -}}
 {{- if .Values.ollama.enabled -}}
-{{- $clusterDomain := .Values.clusterDomain }}
-{{- $ollamaServicePort := .Values.ollama.service.port | toString }}
-{{- printf "http://%s.%s.svc.%s:%s" (default .Values.ollama.name .Values.ollama.fullnameOverride) (.Release.Namespace) $clusterDomain $ollamaServicePort }}
-{{- end }}
+{{- $clusterDomain := .Values.clusterDomain -}}
+{{- $ollamaServicePort := .Values.ollama.service.port | toString -}}
+{{- $ollamaName := .Values.ollama.fullnameOverride -}}
+{{- if not $ollamaName -}}
+{{- $ollamaName = printf "%s-%s" .Release.Name (default "ollama" .Values.ollama.nameOverride) -}}
+{{- end -}}
+{{- printf "http://%s.%s.svc.%s:%s" $ollamaName (.Release.Namespace) $clusterDomain $ollamaServicePort -}}
+{{- end -}}
 {{- end }}
 
+{{/*
+Generates the URL for accessing the Tika service within the Kubernetes cluster when the
+tika.enabled value is set to true
+*/}}
+{{- define "tikaLocalUrl" -}}
+{{- if .Values.tika.enabled -}}
+{{- $tikaName := .Values.tika.fullnameOverride -}}
+{{- if not $tikaName -}}
+{{- $tikaName = printf "%s-%s" .Release.Name (default "tika" .Values.tika.nameOverride) -}}
+{{- end -}}
+{{- printf "http://%s:9998" $tikaName -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Constructs a string containing the URLs of the Ollama API endpoints that the Open WebUI 
+application should use based on which values are set for Ollama/ whether the Ollama
+subchart is in use
+*/}}
 {{- define "ollamaBaseUrls" -}}
 {{- $ollamaLocalUrl := include "ollamaLocalUrl" . }}
 {{- $ollamaUrls := include "ollamaUrls" . }}
@@ -44,10 +99,16 @@ open-webui-pipelines
 {{- end }}
 {{- end }}
 
+{{/*
+Create the chart name and version for the chart label
+*/}}
 {{- define "chart.name" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{/*
+Create the base labels to include on chart resources
+*/}}
 {{- define "base.labels" -}}
 helm.sh/chart: {{ include "chart.name" . }}
 {{- if .Chart.AppVersion }}
@@ -57,10 +118,16 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/name: {{ include "open-webui.name" . }}
 {{- end }}
 
+{{/*
+Create selector labels to include on all resources
+*/}}
 {{- define "base.selectorLabels" -}}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
+{{/*
+Create selector labels to include on all Open WebUI resources
+*/}}
 {{- define "open-webui.selectorLabels" -}}
 {{ include "base.selectorLabels" . }}
 app.kubernetes.io/component: {{ .Chart.Name }}
@@ -68,53 +135,131 @@ app.kubernetes.io/component: {{ .Chart.Name }}
 
 {{- define "open-webui.extraLabels" -}}
 {{- with .Values.extraLabels }}
-{{- toYaml . }}
+{{- tpl (toYaml .) $ }}
 {{- end }}
 {{- end }}
 
+{{/*
+Create labels to include on chart all Open WebUI resources
+*/}}
 {{- define "open-webui.labels" -}}
 {{ include "base.labels" . }}
 {{ include "open-webui.selectorLabels" . }}
 {{- end }}
 
+{{/*
+Create selector labels to include on chart all Ollama resources
+*/}}
 {{- define "ollama.selectorLabels" -}}
 {{ include "base.selectorLabels" . }}
 app.kubernetes.io/component: {{ include "ollama.name" . }}
 {{- end }}
 
+{{/*
+Create labels to include on chart all Ollama resources
+*/}}
 {{- define "ollama.labels" -}}
 {{ include "base.labels" . }}
 {{ include "ollama.selectorLabels" . }}
 {{- end }}
 
-{{- define "pipelines.selectorLabels" -}}
-{{ include "base.selectorLabels" . }}
-app.kubernetes.io/component: {{ include "pipelines.name" . }}
-{{- end }}
-
-{{- define "pipelines.labels" -}}
-{{ include "base.labels" . }}
-{{ include "pipelines.selectorLabels" . }}
-{{- end }}
-
+{{/*
+Create the service endpoint to use for Pipelines if the subchart is used
+*/}}
 {{- define "pipelines.serviceEndpoint" -}}
 {{- if .Values.pipelines.enabled -}}
-{{- $clusterDomain := .Values.clusterDomain }}
-{{- $pipelinesServicePort := .Values.pipelines.service.port | toString }}
-{{- printf "http://%s.%s.svc.%s:%s" (include "pipelines.name" .) (.Release.Namespace) $clusterDomain $pipelinesServicePort }}
-{{- end }}
+{{- $clusterDomain := .Values.clusterDomain -}}
+{{- $pipelinesServicePort := .Values.pipelines.service.port | toString -}}
+{{- $pipelinesName := "" -}}
+{{- if .Values.pipelines.fullnameOverride -}}
+{{- $pipelinesName = .Values.pipelines.fullnameOverride -}}
+{{- else -}}
+{{- $chartName := default "pipelines" .Values.pipelines.nameOverride -}}
+{{- if contains $chartName .Release.Name -}}
+{{- $pipelinesName = .Release.Name -}}
+{{- else -}}
+{{- $pipelinesName = printf "%s-%s" .Release.Name $chartName -}}
+{{- end -}}
+{{- end -}}
+{{- printf "http://%s.%s.svc.%s:%s" $pipelinesName (.Release.Namespace) $clusterDomain $pipelinesServicePort -}}
+{{- end -}}
 {{- end }}
 
+{{/*
+Create selector labels to include on chart all websocket resources
+*/}}
 {{- define "websocket.redis.selectorLabels" -}}
 {{ include "base.selectorLabels" . }}
-app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
+app.kubernetes.io/component: {{ include "open-webui.fullname" . }}-redis
 {{- end }}
 
+{{/*
+Create labels to include on chart all websocket resources
+*/}}
 {{- define "websocket.redis.labels" -}}
 {{ include "base.labels" . }}
 {{ include "websocket.redis.selectorLabels" . }}
 {{- end }}
 
+{{/*
+Generate the websocket Redis URL
+*/}}
+{{- define "websocket.redis.url" -}}
+{{- if .Values.websocket.url -}}
+{{- .Values.websocket.url -}}
+{{- else -}}
+{{- $clusterDomain := .Values.clusterDomain -}}
+{{- printf "redis://%s-redis.%s.svc.%s:6379/0" (include "open-webui.fullname" .) (.Release.Namespace) $clusterDomain -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Create the service endpoint URL for the terminals orchestrator subchart
+*/}}
+{{- define "terminals.serviceEndpoint" -}}
+{{- if .Values.terminals.enabled -}}
+{{- $clusterDomain := .Values.clusterDomain -}}
+{{- $terminalsPort := (.Values.terminals.orchestrator.service.port | default 8080) | toString -}}
+{{- $terminalsName := "" -}}
+{{- if .Values.terminals.fullnameOverride -}}
+{{- $terminalsName = .Values.terminals.fullnameOverride -}}
+{{- else -}}
+{{- $chartName := default "terminals" .Values.terminals.nameOverride -}}
+{{- if contains $chartName .Release.Name -}}
+{{- $terminalsName = .Release.Name -}}
+{{- else -}}
+{{- $terminalsName = printf "%s-%s" .Release.Name $chartName -}}
+{{- end -}}
+{{- end -}}
+{{- printf "http://%s-orchestrator.%s.svc.%s:%s" $terminalsName (.Release.Namespace) $clusterDomain $terminalsPort -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Get the terminals API key secret name (parent chart helper)
+*/}}
+{{- define "open-webui.terminals.secretName" -}}
+{{- if .Values.terminals.existingSecret -}}
+{{- .Values.terminals.existingSecret -}}
+{{- else -}}
+{{- $terminalsName := "" -}}
+{{- if .Values.terminals.fullnameOverride -}}
+{{- $terminalsName = .Values.terminals.fullnameOverride -}}
+{{- else -}}
+{{- $chartName := default "terminals" .Values.terminals.nameOverride -}}
+{{- if contains $chartName .Release.Name -}}
+{{- $terminalsName = .Release.Name -}}
+{{- else -}}
+{{- $terminalsName = printf "%s-%s" .Release.Name $chartName -}}
+{{- end -}}
+{{- end -}}
+{{- printf "%s-api-key" $terminalsName -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Validate SSO ClientSecret to be set literally or via Secret
+*/}}
 {{- define "sso.validateClientSecret" -}}
 {{- $provider := .provider }}
 {{- $values := .values }}
@@ -123,6 +268,9 @@ app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
 {{- end }}
 {{- end }}
 
+{{- /*
+Fail template rendering if invalid log component
+*/ -}}
 {{- define "logging.isValidComponent" -}}
   {{- $component := . | lower -}}
   {{- $validComponents := dict
@@ -141,6 +289,7 @@ app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
   {{- hasKey $validComponents $component -}}
 {{- end }}
 
+
 {{- define "logging.assertValidComponent" -}}
   {{- $component := lower . -}}
   {{- $res := include "logging.isValidComponent" $component }}
@@ -149,6 +298,9 @@ app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
   {{- end }}
 {{- end }}
 
+{{- /*
+Fail template rendering if invalid log level
+*/ -}}
 {{- define "logging.assertValidLevel" -}}
   {{- $level := lower . }}
   {{- $validLevels := dict "notset" true "debug" true "info" true "warning" true "error" true "critical" true }}
@@ -157,6 +309,9 @@ app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
   {{- end }}
 {{- end }}
 
+{{- /*
+Render a logging env var for a component, validating value
+*/ -}}
 {{- define "logging.componentEnvVar" -}}
   {{- $name := .componentName }}
   {{- $level := .logLevel }}
@@ -166,6 +321,11 @@ app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
   value: {{ $level | quote | trim }}
 {{- end }}
 
+{{/*
+Return true if the user has defined a custom WEBUI_URL in extraEnvVars.
+Supports either a map or a list of maps.
+Usage: {{ include "open-webui.hasCustomWebUIUrl" . }}
+*/}}
 {{- define "open-webui.hasCustomWebUIUrl" -}}
   {{- $found := false -}}
   {{- $extra := .Values.extraEnvVars -}}
@@ -183,39 +343,62 @@ app.kubernetes.io/component: {{ .Values.websocket.redis.name }}
   {{- if $found }}true{{- end -}}
 {{- end -}}
 
+{{- /*
+Constructs a string containing the URL of the Open WebUI based on the ingress
+or Gateway API route configuration, used to populate the variable WEBUI_URL
+*/ -}}
 {{- define "open-webui.url" -}}
-  {{- $proto := "http" -}}
-  {{- if .Values.ingress.tls }}
-    {{- $proto = "https" -}}
+  {{- if .Values.ingress.enabled }}
+    {{- $proto := "http" -}}
+    {{- if .Values.ingress.tls }}
+      {{- $proto = "https" -}}
+    {{- end }}
+    {{- printf "%s://%s" $proto .Values.ingress.host }}
+  {{- else if and .Values.route.enabled .Values.route.hostnames }}
+    {{- $proto := "http" -}}
+    {{- if .Values.route.httpsRedirect }}
+      {{- $proto = "https" -}}
+    {{- end }}
+    {{- printf "%s://%s" $proto (first .Values.route.hostnames) }}
   {{- end }}
-  {{- printf "%s://%s" $proto .Values.ingress.host }}
 {{- end }}
 
+{{/*
+Convert a map of environment variables to Kubernetes env var format.
+Accepts a dict with keys "envVars" (the env var data) and "root" (the root Helm context).
+*/}}
 {{- define "open-webui.env" -}}
-{{- if kindIs "map" . }}
-  {{- range $key, $val := . }}
+{{- $root := .root -}}
+{{- $envVars := .envVars -}}
+{{- if kindIs "map" $envVars }}
+  {{- range $key, $val := $envVars }}
 - name: {{ $key }}
     {{- if kindIs "map" $val }}
-      {{- toYaml $val | nindent 2 }}
+      {{- tpl (toYaml $val) $root | nindent 2 }}
+    {{- else if kindIs "string" $val }}
+  value: {{ tpl $val $root | quote }}
     {{- else }}
   value: {{ $val | quote }}
     {{- end }}
   {{- end }}
 {{- else }}
-  {{- toYaml . }}
+  {{- tpl (toYaml $envVars) $root }}
 {{- end }}
 {{- end }}
 
+{{- /*
+Define a docker tag that should use for the deployment
+*/ -}}
 {{- define "open-webui.tag" -}}
 {{- $image := .Values.image }}
 {{- if $image.tag }}
-
+{{- /* If user provided an explicit image.tag, use it */ -}}
 {{- $image.tag -}}
 {{- else if $image.useSlim }}
-
+{{- /* If useSlim is true and no explicit tag, use Chart.AppVersion-slim */ -}}
 {{- printf "%s-slim" .Chart.AppVersion -}}
 {{- else }}
-
+{{- /* Fallback to Chart.AppVersion */ -}}
 {{- .Chart.AppVersion -}}
 {{- end }}
 {{- end }}
