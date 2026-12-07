@@ -2,7 +2,8 @@ replicaCount: 1
 
 image:
   repository: vllm/vllm-openai
-  tag: "v0.27.1"
+  # Qwen4 day-0 image; no tagged vLLM release (latest v0.34.0, 16 Nov) includes Qwen4 yet.
+  tag: "qwen4"
   pullPolicy: Always
 
 vllm:
@@ -12,18 +13,23 @@ vllm:
   command:
     - /bin/sh
     - -c
+  # beanscrack NVFP4 quant: NVFP4 experts + FP8 attention, tested on vLLM/SM120.
+  # The ~20 GB FP8 n-gram table lives in pinned host RAM (vLLM default), leaving ~25 GB on the GPU.
+  # KV cache dtype comes from the checkpoint's hf_quant_config.json.
   args:
     - >-
-      vllm serve unsloth/Qwen3.8-27B-NVFP4
-      --served-model-name qwen3.8-27b
+      vllm serve beanscrack/Qwen4-35B-A3B-NVFP4
+      --served-model-name qwen4-35b-a3b
+      --trust-remote-code
       --tensor-parallel-size 1
-      --max-model-len 120000
-      --kv-cache-dtype fp8
-      --gpu-memory-utilization 0.90
+      --max-model-len 131072
+      --gpu-memory-utilization 0.92
       --enforce-eager
-      --reasoning-parser qwen3
+      --enable-prefix-caching
+      --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
+      --reasoning-parser qwen4
       --enable-auto-tool-choice
-      --tool-call-parser qwen3_coder
+      --tool-call-parser qwen4
   gpu:
     enabled: true
     type: "nvidia"
@@ -89,7 +95,8 @@ ingress:
 resources:
   requests:
     nvidia.com/gpu: "1"
-    memory: "32G"
+    # ~20 GB pinned n-gram table + 16Gi /dev/shm + process overhead
+    memory: "48G"
     cpu: "4"
   limits:
     nvidia.com/gpu: "1"
@@ -99,7 +106,8 @@ resources:
 livenessProbe:
   enabled: true
   path: /health
-  initialDelaySeconds: 300
+  # First start downloads ~46 GB and JIT-compiles FlashInfer kernels (10+ min)
+  initialDelaySeconds: 1800
   periodSeconds: 10
   timeoutSeconds: 10
   failureThreshold: 3
@@ -108,7 +116,7 @@ livenessProbe:
 readinessProbe:
   enabled: true
   path: /health
-  initialDelaySeconds: 300
+  initialDelaySeconds: 600
   periodSeconds: 5
   timeoutSeconds: 5
   failureThreshold: 24
