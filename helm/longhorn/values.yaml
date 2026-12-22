@@ -1,6 +1,8 @@
 longhorn:
   defaultSettings:
     defaultDataPath: /storage01
+    # Stale replicas on red5 filled its disk and blocked volume recovery
+    orphanResourceAutoDeletion: replica-data
 
   longhornManager:
     tolerations:
