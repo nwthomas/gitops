@@ -15,6 +15,11 @@ resources:
 service:
   type: LoadBalancer
 
+ingress:
+  enabled: true
+  className: traefik
+  host: grafana.nathanthomas.internal
+
 sealedSecret:
   create: true
   encryptedData:
