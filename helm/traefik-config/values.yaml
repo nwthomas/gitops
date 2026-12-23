@@ -1,0 +1,2 @@
+# Must be inside the MetalLB pool in helm/metallb-config
+loadBalancerIP: 10.0.0.240

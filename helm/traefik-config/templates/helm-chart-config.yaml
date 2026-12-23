@@ -1,0 +1,11 @@
+# k3s merges these values into its bundled Traefik chart
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: {{ .Release.Namespace }}
+spec:
+  valuesContent: |-
+    service:
+      annotations:
+        metallb.io/loadBalancerIPs: {{ .Values.loadBalancerIP | quote }}

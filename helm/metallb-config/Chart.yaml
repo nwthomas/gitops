@@ -1,0 +1,6 @@
+apiVersion: v2
+name: metallb-config
+description: Address pool and L2 advertisement for MetalLB
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

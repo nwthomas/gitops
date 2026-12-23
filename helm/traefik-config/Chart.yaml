@@ -1,0 +1,6 @@
+apiVersion: v2
+name: traefik-config
+description: Settings for the Traefik that ships with k3s
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

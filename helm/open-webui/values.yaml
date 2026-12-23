@@ -539,8 +539,7 @@ enableOpenaiApi: true
 
 # -- OpenAI base API URL to use. Defaults to the Pipelines service endpoint when Pipelines are enabled, and "https://api.openai.com/v1" if Pipelines are not enabled and this value is blank
 # @section -- OpenAI API configuration
-# Placeholder: the lb-ip-patch PostSync job sets OPENAI_API_BASE_URL to the vLLM LoadBalancer IP
-openaiBaseApiUrl: "http://placeholder-will-be-patched:8000"
+openaiBaseApiUrl: "http://vllm-app:8000/v1"
 
 # -- OpenAI base API URLs to use. Overwrites the value in openaiBaseApiUrl if set
 # @section -- OpenAI API configuration

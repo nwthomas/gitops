@@ -18,10 +18,3 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - Prune=true
-      - RespectIgnoreDifferences=true
-  ignoreDifferences:
-    - group: apps
-      kind: StatefulSet
-      name: open-webui
-      managedFieldsManagers:
-        - kubectl-set
