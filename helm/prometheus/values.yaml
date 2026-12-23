@@ -14,14 +14,15 @@ evaluationInterval: "60s"
 
 resources:
   requests:
-    memory: "400Mi"
+    memory: "800Mi"
     cpu: "100m"
   limits:
-    memory: "800Mi"
-    cpu: "200m"
+    memory: "2Gi"
+    cpu: "1"
 
 nodeSelector:
   node-type: worker
+  kubernetes.io/arch: arm64
 
 securityContext:
   fsGroup: 2000
