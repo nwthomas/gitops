@@ -2,7 +2,6 @@
 # router, the nodes, or anything in the router's DHCP range.
 addresses:
   - 10.0.0.240-10.0.0.250
-  - 10.0.0.200/32 # vLLM
 
 # Services only get an address when they ask for a specific one.
 autoAssign: false

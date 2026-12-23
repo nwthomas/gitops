@@ -201,7 +201,7 @@ image:
   repository: ghcr.io/open-webui/open-webui
   # -- Open WebUI image tag (Open WebUI image tags can be found here: https://github.com/open-webui/open-webui)
   # @section -- Image configuration
-  tag: "0.13.5"
+  tag: "0.14.3"
   # -- Open WebUI image pull policy
   # @section -- Image configuration
   pullPolicy: "IfNotPresent"
@@ -509,7 +509,7 @@ hostAliases: []
 service:
   # -- Service type to expose Open WebUI pods to cluster. Options are ClusterIP, NodePort, LoadBalancer, or ExternalName
   # @section -- Service configuration
-  type: LoadBalancer
+  type: ClusterIP
   # -- Additional annotations to add to the Service
   # @section -- Service configuration
   annotations: {}
@@ -528,7 +528,7 @@ service:
   # -- Load balancer class to use if service type is LoadBalancer (e.g., for GKE use "gce")
   # @section -- Service configuration
   loadBalancerClass: ""
-  # -- Static LoadBalancer IP; set at runtime by the lb-ip-patch job from the SealedSecret
+  # -- Static LoadBalancer IP (only used when type is LoadBalancer)
   loadBalancerIP: ""
   # -- App protocol for the service port (e.g., "kubernetes.io/ws" for WebSocket)
   # @section -- Service configuration
@@ -866,11 +866,4 @@ logging:
 sealedSecret:
   create: true
   encryptedData:
-    LOAD_BALANCER_IP: AgCiCcrYPmL2BGZIPialLUVROI3dcUFttyVeKCa6KKPQgwi+SiF/Ot+gQWOlPz4aYcgrLjx3xcmdDEOSNfwo7ynXu8i8wRJvM3ZwMAGPCOy8aV8fiM4kbd4bRkU90SmJb/4jBghfW3eFWc/G11geZl/MJgX8g9JDsZh+Y7PChXXq5Ai0UBIeFYbOv4XW/THgV46vNtBU2rFQjCygdbc5g2ju8AhFfZKGcJH2MfZDVP0yxTq8qytGLc/rv2OeMoHMtjfZNHgo965bUYkIzjePATYZakfb7SeVn7k1voZeq6ph3gEUuLHG0tGFRzBmwZm69C2UcOTLvfeKMquoukH9t9Obb5IuFo7OmhSbGnKTu01JB76fiC+/M43NvdqXYDHwM1DoKbTrslp/8sjONs5cjYUGgzXFC4Ffo4kmckyiBJ5X420cyEhZ5BVV+M4bDTOMChCXPx26HULne5O83hoUrDeGDbw6Rpd064Sw98xvjHeyehZomBd8riqe4RqsxWo8+M9CDcPFk2xaXs9L/e/lU0p2wHedJpvVkaQGggKTI+EowjiOcj2KK0XyA9PhMDMaoEaSZGlhyMhv8TtIa5N2mQ0xFXIfefcnpgo2vX1ahs5FGmXyw0LgORl706IKJft43YJNEMl2T4J/Noku0db+PrfQq74vhoIvxzn5txkrP2Kuwl+NXWgNR8jjkJz7Pln+WbKYJ0TdP9kwyulN
     SEARCH_API_KEY: AgBYS23netTlcnLym0Iff6hb1LcSWpQANeQGk/0vK4+HMDmgSA0MgtG2wht/XrvYlsG922KQkvZxbk+EJy3zBFi5vuCKg7dBxXDiC+EjvTOzWEP3IXNPK24wp00aJbyLYYDd7zoTY4+LkOmJe9pZpVHcw8vMsggEWXDmcc9PJoPAGhDYGdTwdVEPsJLklZUGqEbVft4BQZdFK5vp8MF2C3/3D+p/rDYQBfrckw0kLbEBUJmBYx03BRRpu+9c1p+7G4QiPgbz81GH35WccWw4L0wX8VfhfrY/wAofxpxg9jurS01oxQZalIa7Y8foQB/1Wre+2T3LeGZh9Tq3GWoEwrnswqQr4FlH7hWdCZ/RXLB/OEFSg89lg5Z8JB+8eoj1v7zzK11OOtHw/qU/qQAxt3rMmrNLrcHpuyWOfOWQo2OI4oe1yNxn0eJ3kSt9UhBqnwcoiuoiIQUhFZ6tKdkLsS7KMwp5U6GyhGgq0gEmjGvKwmtny3Itfkrn1esB6CyXwpCdweCRMdA92EytxirnIRT3sGo8m2rLfPCW/RApTuL+lhqSVzYrRV8brVkMmM/ibdOFpsPOhN6zTE99gowA/lQ8XMNpTPV9XHPkdqLAr01GUZgJ1E0hJeyoHa1Xoh31sBaMsivNZyppq0Y1D2fqv/2LH4TBbVcdsXkUbiXfPz51KhIUoHyYQiGDlptH4pbvrXbQH1YbY4J38RpgGV+kfoDYB98Pg70ESTOhABqTIcEazdg9lBwN0vZtUQ==
-
-patchJob:
-  create: true
-
-rbac:
-  create: true
