@@ -1,0 +1,4 @@
+ingress:
+  className: traefik
+  # Keep FOLKLORE_PUBLIC_ORIGIN in folklore-app.yaml the same, since emailed links use it
+  host: folklore.nathanthomas.internal

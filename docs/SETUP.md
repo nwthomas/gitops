@@ -831,13 +831,36 @@ TODO: Describe setting up Terraform-based applying of secrets from files in the 
 
 ### Folklore's Secrets
 
-Folklore's apps read their secrets from sealed value files in `helm/folklore/`. A script makes them from Folklore's `.env` file, giving each app only the settings it needs:
+Folklore's apps read their secrets from sealed value files in `helm/folklore/`. A script makes them, giving each app only the settings it needs.
+
+First, make a file outside this repo for details that don't belong in a public one, such as `~/.config/folklore/cluster.env`:
 
 ```bash
-node scripts/seal-folklore-secrets.mjs ../folklore/.env
+# The machine to run kubeseal on over SSH
+KUBESEAL_SSH_HOST=<control plane node>
+
+# The sandbox host's name, LAN address, and internet-facing network interface
+FOLKLORE_HOST_ID=<name>
+FOLKLORE_HOST_ADDRESS=<IP address>
+FOLKLORE_HOST_INTERFACE=<interface>
+FOLKLORE_HOST_PORTS=<first port>-<last port>
+FOLKLORE_HOST_DESKTOP_PORT=<port>
+FOLKLORE_SANDBOX_HOSTS=<IP address>
 ```
 
-It needs Node 24 and SSH access to `red1`, where `kubeseal` runs. Add an app's name (`folklore`, `sandbox-host`, or `temporal`) to seal only that one. Commit the files it writes, and Argo CD creates each secret before the pods that use it.
+Then run the script with Node 24, naming `folklore`, `sandbox-host`, `temporal`, or `all`. Later files override earlier ones:
+
+```bash
+node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env
+```
+
+The sandbox host runs on the node with this label:
+
+```bash
+kubectl label node <node name> folklore/sandbox-host=true
+```
+
+Commit the files the script writes, and Argo CD creates each secret before the pods that use it.
 
 ## Misellanenous Commands
 

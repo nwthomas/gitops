@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: folklore-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: folklore-web
+    app.kubernetes.io/part-of: folklore
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                # Created by the chart in the Folklore repo
+                name: folklore-web
+                port:
+                  name: http

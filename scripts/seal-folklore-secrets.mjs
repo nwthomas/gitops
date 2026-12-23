@@ -1,9 +1,9 @@
-// Seals the settings each Folklore app needs, and only those, from Folklore's .env file.
+// Seals the settings each Folklore app needs, and only those, from one or more env files. Later files win.
 //
-//   node scripts/seal-folklore-secrets.mjs ../folklore/.env              every app
-//   node scripts/seal-folklore-secrets.mjs ../folklore/.env folklore     one app
+//   node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env
 //
-// Values go straight from .env to kubeseal over SSH. They are never printed or written to disk unsealed.
+// docs/SETUP.md lists what goes in cluster.env. Values go straight from the files to kubeseal over SSH.
+// They are never printed or written to disk unsealed.
 // Sealing gives new output every time, so sealing an app again restarts its pods on the next sync.
 
 import { spawnSync } from "node:child_process";
@@ -12,8 +12,8 @@ import { dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 
 const NAMESPACE = "applications";
-const KUBESEAL_HOST = "red1";
-const KUBESEAL = "kubeseal --controller-name sealed-secrets --controller-namespace kube-system -o json";
+const KUBESEAL =
+  "kubeseal --controller-name sealed-secrets --controller-namespace kube-system -o json";
 const OUTPUT_DIRECTORY = join(import.meta.dirname, "../helm/folklore");
 
 const shared = [
@@ -34,12 +34,20 @@ const github = [
 ];
 
 // For each app: where its chart expects a secret's sealed values, the secret's name, and what goes in it.
-// Settings are listed by their name in .env; `files` and `renamed` map a key in the secret to one.
+// Settings are listed by their name in the env files; `files` and `renamed` map a key in the secret to one.
 const apps = {
   folklore: {
     web: {
       secret: "folklore-web",
-      required: [...shared, ...github, "GITHUB_APP_SLUG", "GITHUB_WEBHOOK_SECRET", "RESEND_API_KEY", "EMAIL_FROM"],
+      required: [
+        ...shared,
+        ...github,
+        "GITHUB_APP_SLUG",
+        "GITHUB_WEBHOOK_SECRET",
+        "RESEND_API_KEY",
+        "EMAIL_FROM",
+        "FOLKLORE_SANDBOX_HOSTS",
+      ],
       optional: ["FOLKLORE_SECRETS_PREVIOUS_KEYS"],
     },
     worker: {
@@ -62,7 +70,14 @@ const apps = {
   "sandbox-host": {
     host: {
       secret: "folklore-sandbox-host",
-      required: shared,
+      required: [
+        ...shared,
+        "FOLKLORE_HOST_ID",
+        "FOLKLORE_HOST_ADDRESS",
+        "FOLKLORE_HOST_INTERFACE",
+        "FOLKLORE_HOST_PORTS",
+        "FOLKLORE_HOST_DESKTOP_PORT",
+      ],
       optional: ["FOLKLORE_SECRETS_PREVIOUS_KEYS"],
     },
   },
@@ -79,26 +94,41 @@ const apps = {
   },
 };
 
-const [envFile, onlyApp] = process.argv.slice(2);
+const [chosenApp, ...envFiles] = process.argv.slice(2);
 
-if (envFile === undefined || (onlyApp !== undefined && !(onlyApp in apps))) {
-  console.error(`Usage: node scripts/seal-folklore-secrets.mjs <path to .env> [${Object.keys(apps).join(" | ")}]`);
+if (envFiles.length === 0 || (chosenApp !== "all" && !(chosenApp in apps))) {
+  console.error(
+    `Usage: node scripts/seal-folklore-secrets.mjs <${Object.keys(apps).join(" | ")} | all> <env file>...`,
+  );
   process.exit(1);
 }
 
-const envDirectory = dirname(resolve(envFile));
-const env = parseEnv(readFileSync(envFile, "utf8"));
+// Paths in the env files are relative to the first one.
+const envDirectory = dirname(resolve(envFiles[0]));
+const env = Object.assign(
+  {},
+  ...envFiles.map((file) => parseEnv(readFileSync(file, "utf8"))),
+);
+
+if (!env.KUBESEAL_SSH_HOST) {
+  console.error(
+    "Set KUBESEAL_SSH_HOST in one of the env files, as docs/SETUP.md describes",
+  );
+  process.exit(1);
+}
 
 env.DATABASE_CA_CERT ||= readDatabaseCertificate();
 mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
 
-for (const app of onlyApp === undefined ? Object.keys(apps) : [onlyApp]) {
+for (const app of chosenApp === "all" ? Object.keys(apps) : [chosenApp]) {
   sealApp(app);
 }
 
 // The certificate file that DATABASE_URL names, as base64. The apps accept it in that form.
 function readDatabaseCertificate() {
-  const path = URL.parse(env.DATABASE_URL ?? "")?.searchParams.get("sslrootcert");
+  const path = URL.parse(env.DATABASE_URL ?? "")?.searchParams.get(
+    "sslrootcert",
+  );
 
   return path ? readFile(path)?.toString("base64") : undefined;
 }
@@ -114,7 +144,11 @@ function readFile(path) {
 function sealApp(app) {
   const problems = new Set();
   const secrets = Object.entries(apps[app]).map(([chartKey, definition]) => {
-    return { chartKey, name: definition.secret, data: collectData(definition, problems) };
+    return {
+      chartKey,
+      name: definition.secret,
+      data: collectData(definition, problems),
+    };
   });
 
   if (problems.size > 0) {
@@ -134,11 +168,17 @@ function sealApp(app) {
   const file = join(OUTPUT_DIRECTORY, `${app}-sealed-values.yaml`);
 
   // JSON is valid YAML, and this avoids a YAML dependency.
-  writeFileSync(file, `# Made by scripts/seal-folklore-secrets.mjs\n${JSON.stringify(values, null, 2)}\n`);
+  writeFileSync(
+    file,
+    `# Made by scripts/seal-folklore-secrets.mjs\n${JSON.stringify(values, null, 2)}\n`,
+  );
   console.log(`Wrote ${file}\n`);
 }
 
-function collectData({ required = [], optional = [], files = {}, renamed = {} }, problems) {
+function collectData(
+  { required = [], optional = [], files = {}, renamed = {} },
+  problems,
+) {
   const data = {};
   const settings = [...required, ...optional].map((name) => [name, name]);
 
@@ -147,13 +187,17 @@ function collectData({ required = [], optional = [], files = {}, renamed = {} },
 
     if (value) {
       if (/\b(localhost|127\.0\.0\.1)\b/.test(value)) {
-        problems.add(`${name} points to this computer, which the cluster can't reach`);
+        problems.add(
+          `${name} points to this computer, which the cluster can't reach`,
+        );
       }
 
       // Temporal reads its certificate as a PEM file, which .env may hold as base64 or with escaped newlines.
       const isBase64Certificate = key === "ca.crt" && !value.includes("BEGIN");
 
-      data[key] = isBase64Certificate ? value : encode(key === "ca.crt" ? value.replaceAll("\\n", "\n") : value);
+      data[key] = isBase64Certificate
+        ? value
+        : encode(key === "ca.crt" ? value.replaceAll("\\n", "\n") : value);
     } else if (!optional.includes(name)) {
       problems.add(`${name} is missing or empty`);
     }
@@ -177,15 +221,20 @@ function encode(value) {
 }
 
 function seal(name, data) {
-  const secret = { apiVersion: "v1", kind: "Secret", metadata: { name, namespace: NAMESPACE }, data };
-  const result = spawnSync("ssh", [KUBESEAL_HOST, KUBESEAL], {
+  const secret = {
+    apiVersion: "v1",
+    kind: "Secret",
+    metadata: { name, namespace: NAMESPACE },
+    data,
+  };
+  const result = spawnSync("ssh", [env.KUBESEAL_SSH_HOST, KUBESEAL], {
     input: JSON.stringify(secret),
     encoding: "utf8",
     stdio: ["pipe", "pipe", "inherit"],
   });
 
   if (result.status !== 0) {
-    console.error(`kubeseal failed for ${name} on ${KUBESEAL_HOST}`);
+    console.error(`kubeseal failed for ${name}`);
     process.exit(1);
   }
 

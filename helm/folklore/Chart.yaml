@@ -1,0 +1,5 @@
+apiVersion: v2
+name: folklore
+description: This cluster's additions to the charts in the Folklore repo
+type: application
+version: 0.1.0
