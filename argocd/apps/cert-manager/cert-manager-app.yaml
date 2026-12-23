@@ -10,10 +10,10 @@ spec:
   source:
     repoURL: https://charts.jetstack.io
     chart: cert-manager
-    targetRevision: v1.14.4
+    targetRevision: v1.21.4
     helm:
       parameters:
-        - name: installCRDs
+        - name: crds.enabled
           value: "true"
   destination:
     server: https://kubernetes.default.svc
