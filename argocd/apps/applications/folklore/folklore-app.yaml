@@ -7,10 +7,34 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: git@github.com:nwthomas/folklore.git
-    path: infra/helm/folklore
-    targetRevision: main
+  sources:
+    - repoURL: git@github.com:nwthomas/folklore.git
+      path: infra/helm/folklore
+      targetRevision: main
+      helm:
+        # Made by scripts/seal-folklore-secrets.mjs
+        valueFiles:
+          - $gitops/helm/folklore/folklore-sealed-values.yaml
+        values: |
+          web:
+            env:
+              FOLKLORE_PUBLIC_ORIGIN: http://folklore.nathanthomas.internal
+              FOLKLORE_SANDBOX_HOSTS: 10.0.0.185
+            nodeSelector:
+              node-type: worker
+              kubernetes.io/arch: arm64
+          worker:
+            env:
+              LOCAL_MODEL_BASE_URL: http://vllm-app:8000/v1
+            mirrors:
+              storageClassName: longhorn
+            nodeSelector:
+              node-type: worker
+              kubernetes.io/arch: arm64
+    # Only supplies the value file above
+    - repoURL: https://github.com/nwthomas/gitops.git
+      targetRevision: main
+      ref: gitops
   destination:
     server: https://kubernetes.default.svc
     namespace: applications

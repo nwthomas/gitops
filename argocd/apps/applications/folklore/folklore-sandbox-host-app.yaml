@@ -7,10 +7,31 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: git@github.com:nwthomas/folklore.git
-    path: infra/helm/sandbox-host
-    targetRevision: main
+  sources:
+    - repoURL: git@github.com:nwthomas/folklore.git
+      path: infra/helm/sandbox-host
+      targetRevision: main
+      helm:
+        # Made by scripts/seal-folklore-secrets.mjs
+        valueFiles:
+          - $gitops/helm/folklore/sandbox-host-sealed-values.yaml
+        values: |
+          host:
+            env:
+              FOLKLORE_HOST_ID: red5
+              FOLKLORE_HOST_ADDRESS: 10.0.0.185
+              FOLKLORE_HOST_INTERFACE: enp12s0
+              FOLKLORE_HOST_PORTS: 13000-13999
+              FOLKLORE_HOST_DESKTOP_PORT: "12900"
+              # Leaves room for vLLM on the same machine
+              FOLKLORE_HOST_MEMORY_MIB: "65536"
+            # The machine with KVM
+            nodeSelector:
+              kubernetes.io/hostname: red5
+    # Only supplies the value file above
+    - repoURL: https://github.com/nwthomas/gitops.git
+      targetRevision: main
+      ref: gitops
   destination:
     server: https://kubernetes.default.svc
     namespace: applications

@@ -829,6 +829,16 @@ kubectl delete pod -n kube-system -l name=sealed-secrets-controller
 
 TODO: Describe setting up Terraform-based applying of secrets from files in the repo (will use Atlantis)
 
+### Folklore's Secrets
+
+Folklore's apps read their secrets from sealed value files in `helm/folklore/`. A script makes them from Folklore's `.env` file, giving each app only the settings it needs:
+
+```bash
+node scripts/seal-folklore-secrets.mjs ../folklore/.env
+```
+
+It needs Node 24 and SSH access to `red1`, where `kubeseal` runs. Add an app's name (`folklore`, `sandbox-host`, or `temporal`) to seal only that one. Commit the files it writes, and Argo CD creates each secret before the pods that use it.
+
 ## Misellanenous Commands
 
 To temporarily turn off a Kube node, use this command:
