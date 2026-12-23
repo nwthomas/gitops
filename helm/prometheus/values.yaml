@@ -1,4 +1,10 @@
 replicas: 1
+
+ingress:
+  enabled: true
+  className: traefik
+  host: prometheus.nathanthomas.internal
+
 retention: "7d"
 retentionSize: "60GB"
 

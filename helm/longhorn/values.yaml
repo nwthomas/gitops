@@ -1,4 +1,12 @@
 longhorn:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    host: longhorn.nathanthomas.internal
+    pathType: Prefix
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: web
+
   defaultSettings:
     defaultDataPath: /storage01
     # Stale replicas on red5 filled its disk and blocked volume recovery

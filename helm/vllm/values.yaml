@@ -82,11 +82,12 @@ deployment:
   labels: {}
 
 ingress:
-  enabled: false
-  className: ""
-  annotations: {}
+  enabled: true
+  className: traefik
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
   hosts:
-    - host: vllm.local
+    - host: vllm.nathanthomas.internal
       paths:
         - path: /
           pathType: Prefix

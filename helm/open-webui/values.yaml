@@ -299,13 +299,14 @@ managedCertificate:
 ingress:
   # -- Enable Ingress controller for Open WebUI
   # @section -- Ingress configuration
-  enabled: false
+  enabled: true
   # -- Ingress class to use, e.g., for GKE Ingress use "gce", for NGINX Ingress use "nginx". If using an Ingress class other than the default, ensure your cluster has the corresponding Ingress controller installed and configured.
   # @section -- Ingress configuration
-  class: ""
+  class: traefik
   # -- Use appropriate annotations for your Ingress controller, e.g., for NGINX:
   # @section -- Ingress configuration
-  annotations: {}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
   #   # Example for GKE Ingress
   #   kubernetes.io/ingress.class: "gce"
   #   kubernetes.io/ingress.global-static-ip-name: "open-webui-external-ip"   #  you need to create this address in GCP console
@@ -317,7 +318,7 @@ ingress:
   #   # nginx.ingress.kubernetes.io/rewrite-target: /
   # -- Host for the Ingress record
   # @section -- Ingress configuration
-  host: "chat.example.com" # update to your real domain
+  host: open-webui.nathanthomas.internal
   # -- Additional hosts for the Ingress record
   # @section -- Ingress configuration
   additionalHosts: []

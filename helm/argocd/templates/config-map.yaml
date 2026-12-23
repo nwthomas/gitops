@@ -99,6 +99,9 @@ metadata:
     app.kubernetes.io/name: argocd-cmd-params-cm
     app.kubernetes.io/part-of: argocd
   name: argocd-cmd-params-cm
+data:
+  # Traefik sits in front, so argocd-server speaks plain HTTP
+  server.insecure: "true"
 ---
 apiVersion: v1
 kind: ConfigMap

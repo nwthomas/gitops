@@ -5,6 +5,10 @@ global:
 server:
   service:
     type: ClusterIP
+  ingress:
+    enabled: true
+    className: traefik
+    host: argocd.nathanthomas.internal
 
 controller:
   resources:
