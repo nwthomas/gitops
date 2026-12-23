@@ -6,33 +6,74 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://grafana.github.io/helm-charts
-    chart: loki-simple-scalable
-    targetRevision: 1.8.11
+    # Loki's open source chart moved here from grafana.github.io in March 2026
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: loki
+    targetRevision: 22.6.1
     helm:
       values: |
+        # Keeps service names stable (e.g. loki-gateway)
+        fullnameOverride: loki
+
+        # One Loki process that reads and writes its own Longhorn volume
+        deploymentMode: Monolithic
         loki:
           auth_enabled: false
+          commonConfig:
+            replication_factor: 1
+            # Standalone: don't look for other Loki pods to join
+            ring:
+              kvstore:
+                store: inmemory
           storage:
-            type: local
-            local:
-              chunks_directory: /var/loki/chunks
-              rules_directory: /var/loki/rules
+            type: filesystem
+          schemaConfig:
+            configs:
+              - from: "2026-12-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
           limits_config:
             ingestion_rate_mb: 10
             ingestion_burst_size_mb: 20
-          chunk_store_config:
-            max_chunk_age: 2h
-          ingester:
-            chunk_idle_period: 30m
-            chunk_block_size: 262144
-            chunk_target_size: 1572864
-            max_chunk_age: 2h
-            flush_check_period: 30s
-        persistence:
-          enabled: true
-          storageClassName: longhorn
-          size: 50Gi
+            retention_period: 30d
+          # Deletes logs older than retention_period
+          compactor:
+            retention_enabled: true
+            delete_request_store: filesystem
+          analytics:
+            reporting_enabled: false
+        singleBinary:
+          replicas: 1
+          persistence:
+            storageClass: longhorn
+            size: 20Gi
+        gateway:
+          verboseLogging: false
+          metrics:
+            enabled: false
+
+        # Not needed at this scale
+        read:
+          replicas: 0
+        write:
+          replicas: 0
+        backend:
+          replicas: 0
+        chunksCache:
+          enabled: false
+        resultsCache:
+          enabled: false
+        lokiCanary:
+          enabled: false
+        test:
+          enabled: false
+        sidecar:
+          rules:
+            enabled: false
   destination:
     server: https://kubernetes.default.svc
     namespace: logging

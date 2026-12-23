@@ -13,10 +13,12 @@ If you want to implement this for yourself, please follow the [setup document](.
 ## Features
 
 - App-of-apps: A root Argo CD Application deployment schema which recursively manages child apps
-- Namespace deployments: `argocd`, `cert-manager`, `kube-system`, `logging`, `longhorn-system`, `monitoring`, and `applications`
+- Namespace deployments: `argocd`, `cert-manager`, `kube-system`, `logging`, `longhorn-system`, `metallb-system`, `monitoring`, and `applications`
 - Cert-manager: X.509 certificate management for Kubernetes
 - Longhorn: Distributed on-prem file storage with multiple storage classes
-- Metal LB: An on-prem native software load balancer
+- Metal LB: An on-prem native software load balancer, which gives Traefik its fixed IP
+- Traefik: Routes `<app>.nathanthomas.internal` names to apps, reachable from anywhere over Tailscale
+- Logging: Loki for storage, with Alloy collecting logs from every node
 - Monitoring: Prometheus Operator with Grafana using storage PVC through Longhorn
 - vLLM: Runtime for AI models on a GPU node
 - Dashboard UI for:
@@ -41,6 +43,7 @@ Work for this repository is housed in this [Trello board](https://trello.com/b/H
 │   │   ├── kube-system/                         #
 │   │   ├── logging/                             #
 │   │   ├── longhorn-system/                     #
+│   │   ├── metallb-system/                      #
 │   │   └── monitoring/                          #
 │   ├── namespaces/                              # Namespace-level deployments
 │   └── root/                                    # Root ArgoCD application deployment
@@ -49,11 +52,13 @@ Work for this repository is housed in this [Trello board](https://trello.com/b/H
 │   ├── cert-manager/                            #
 │   ├── grafana/                                 #
 │   ├── longhorn/                                #
+│   ├── metallb-config/                          #
 │   ├── nvidia-device-plugin/                    #
 │   ├── open-webui/                              #
 │   ├── prometheus/                              #
 │   ├── prometheus-operator/                     #
 │   ├── prometheus-service-monitors/             #
+│   ├── traefik-config/                          #
 │   ├── vllm/                                    #
 └── terraform/                                   # Terraform configurations
     ├── namespaces.tf                            # Kubernetes namespace definitions
@@ -93,8 +98,8 @@ I built it to be beefy enough to handle inference but also lightweight enough fo
 - [Argo CD](https://argo-cd.readthedocs.io/en/stable)
 - [Cert Manager](https://cert-manager.io)
 - [Grafana](https://grafana.com)
+- [Grafana Alloy](https://grafana.com/docs/alloy/latest)
 - [Grafana Loki](https://grafana.com/docs/loki/latest)
-- [Grafana Promtail](https://grafana.com/docs/loki/latest/send-data/promtail)
 - [Helm](https://helm.sh/docs)
 - [Kubernetes](https://kubernetes.io)/[K3s](https://k3s.io)
 - [Longhorn](https://longhorn.io)
@@ -105,6 +110,7 @@ I built it to be beefy enough to handle inference but also lightweight enough fo
 - [Prometheus](https://prometheus.io)
 - [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator)
 - [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets)
+- [Tailscale](https://tailscale.com)
 - [Terraform](https://developer.hashicorp.com/terraform)
 - [Traefik](https://traefik.io/traefik)
 - [vLLM](https://docs.vllm.ai)

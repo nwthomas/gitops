@@ -3,7 +3,7 @@ name: grafana
 description: A Helm chart for Grafana monitoring dashboard
 type: application
 version: 0.1.0
-appVersion: "latest"
+appVersion: "13.3.2"
 keywords:
   - monitoring
   - grafana

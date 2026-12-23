@@ -444,57 +444,71 @@ curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 |
 
 That's it! Onwards!
 
-## Swapping Traefik for Metallb
+## MetalLB, Traefik, and App Names
 
-K3s comes with Traefik which is pretty great. However, we want to be able to assign an external IP to service (like our dashboards), and it's just not as customizable as we'd like.
+Every dashboard in this repo is reached by name (e.g. `http://grafana.nathanthomas.internal`) rather than by its own IP address. Three pieces make that work:
 
-Instead, let's move to using `metallb` as our load balancer for the cluster. [Documentation](https://metallb.io/?ref=rpi4cluster.com)
+- [MetalLB](https://metallb.io) gives **one** fixed LAN IP to Traefik
+- [Traefik](https://traefik.io/traefik), which comes with K3s, reads the name in each request and sends it to the right app
+- A small DNS server answers every `*.nathanthomas.internal` name with Traefik's IP
 
-Run these commands on your control node to install it:
+Apps use plain `ClusterIP` services, so you never have to pick, seal, or patch an IP for them.
 
-```bash
-# First add metallb repository to your helm
-helm repo add metallb https://metallb.github.io/metallb
+Argo CD deploys all of this, so there's nothing to install yet. Before you bootstrap it, change these to suit your network:
 
-# Check if it was found
-helm search repo metallb
+- `helm/metallb-config/values.yaml`: the IP range MetalLB can use. Keep it outside your router's DHCP range.
+- `helm/traefik-config/values.yaml`: the IP for Traefik, from inside that range
+- The `ingress` host in each app's `values.yaml`, if you want a different domain
 
-# Install metallb
-helm upgrade --install metallb metallb/metallb --create-namespace \
---namespace metallb-system --wait
-```
-
-The command may take a second. You can check in another terminal tab while ssh-ed into your control node to check the installation process:
+After [bootstrapping Argo CD](#bootstrapping-argocd), sync `metallb-app`, then `metallb-config-app`, then `traefik-config-app`. Then check that Traefik has the IP you chose:
 
 ```bash
-kubectl get pods -n metallb-system
+kubectl get svc traefik -n kube-system
 ```
 
-Once install is done, the command from above will finish. If it hands longer than ~5 minutes, you have networking issues you'll need to resolve and god help you.
+### DNS and Remote Access with Tailscale
 
-Finally, apply this custum resource definition:
+I run DNS on a separate Raspberry Pi that's on both my LAN and my [Tailscale](https://tailscale.com) network, so the names work at home and away. Each device needs Tailscale turned on to use them.
+
+On that Pi, install `dnsmasq` and create `/etc/dnsmasq.d/nathanthomas-internal.conf`:
 
 ```bash
-cat << 'EOF' | kubectl apply -f -
-apiVersion: metallb.io/v1beta1
-kind: IPAddressPool
-metadata:
-  name: default-pool
-  namespace: metallb-system
-spec:
-  addresses:
-  - 192.168.0.200-192.168.0.250 # replace this with your own IP range
----
-apiVersion: metallb.io/v1beta1
-kind: L2Advertisement
-metadata:
-  name: default
-  namespace: metallb-system
-spec:
-  ipAddressPools:
-  - default-pool
-EOF
+listen-address=<the Pi's Tailscale IP>
+bind-dynamic
+no-resolv
+no-hosts
+local=/nathanthomas.internal/
+address=/nathanthomas.internal/<Traefik's IP>
 ```
+
+Tailscale can come up after `dnsmasq` on boot, so have it restart on failure. Run `sudo systemctl edit dnsmasq` and add:
+
+```bash
+[Service]
+Restart=on-failure
+RestartSec=5
+```
+
+Next, enable IP forwarding on the Pi ([instructions](https://tailscale.com/kb/1019/subnets)) and advertise a route to Traefik:
+
+```bash
+# This replaces the existing list, so include any routes you already advertise
+sudo tailscale set --advertise-routes=<Traefik's IP>/32
+```
+
+The `/32` matters: it keeps the route working on other networks that use the same address range as yours.
+
+Finally, in the Tailscale admin console:
+
+1. Approve the route on the Pi's machine page
+2. Disable key expiry for the Pi, so DNS doesn't stop working when its key expires
+3. Under DNS, add a custom nameserver with the Pi's Tailscale IP, restricted to `nathanthomas.internal`
+
+### Adding a New App
+
+Give it a `ClusterIP` service and an Ingress like the one in `helm/grafana/templates/ingress.yaml`. Any name under `nathanthomas.internal` already resolves, so there's no DNS change to make.
+
+These names use plain `http://`. Public certificate authorities can't issue certificates for `.internal` names.
 
 ## Storage
 
@@ -629,32 +643,11 @@ kubectl get crds | grep engineimages
 engineimages.longhorn.io                    2025-08-19T20:30:35Z
 ```
 
-Next, apply a config for it here:
+The dashboard gets its name from the `longhorn.ingress` values in `helm/longhorn/values.yaml`. Once Argo CD has deployed Longhorn and Traefik, it's at `http://longhorn.nathanthomas.internal`.
 
-```bash
-# On your control node
-touch longhorn.yaml
+> NOTE: Longhorn's dashboard has no login. Anyone who can reach it can delete volumes.
 
-# File contents
-apiVersion: v1
-kind: Service
-metadata:
-  name: longhorn-ingress-lb
-  namespace: longhorn-system
-spec:
-  selector:
-    app: longhorn-ui
-  type: LoadBalancer
-  loadBalancerIP: <one of your IPs from the metallb range here>
-  ports:
-    - name: http
-      protocol: TCP
-      port: 80
-      targetPort: http
-
-# Then apply
-kubectl apply -f longhorn.yaml
-```
+New volumes keep three copies on different nodes, set by `longhorn.persistence.defaultClassReplicaCount` in the same file. Copies protect you from a failed node, but they aren't backups.
 
 Before we finish, verify that Longhorn is now the default storage class:
 
@@ -693,13 +686,13 @@ kubectl get pods -n argocd
 kubectl get svc -n argocd
 ```
 
-Patch this to be a LoadBalancer type deployment so you can have an external IP here as well for the dashboard:
+The dashboard isn't exposed yet. Until Traefik and DNS are set up, forward it to your computer and open `https://localhost:8080` (your browser will warn about the certificate):
 
 ```bash
-kubectl patch service argocd-server -n argocd --patch '{ "spec": { "type": "LoadBalancer", "loadBalancerIP": "<your IP here>" } }'
+kubectl port-forward svc/argocd-server -n argocd 8080:443
 ```
 
-Once applied, you'll want to login. But you'll need to get the initial admin password (change this later):
+Next, you'll want to login. But you'll need to get the initial admin password (change this later):
 
 ```bash
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 --decode
@@ -720,7 +713,15 @@ Then, apply it to have the rocket takeoff and bootstrap Argo:
 kubectl apply -f argocd_boostrap.yaml
 ```
 
-TODO: Show setting up the external IP, logging in, and changing password + deploying more apps
+Once you've synced the `argocd` app from this repo, restart its server so it serves plain HTTP to Traefik:
+
+```bash
+kubectl rollout restart deployment argocd-server -n argocd
+```
+
+It's then at `http://argocd.nathanthomas.internal`. If that redirects you to `https://`, the restart hasn't happened yet.
+
+TODO: Show logging in and changing password + deploying more apps
 
 ## Sealed Secrets
 
@@ -890,35 +891,10 @@ However, you can now utilize ArgoCD to do all the hard parts for you. Merely go 
 
 ## Accessing Prometheus and Grafana Dashboards
 
-Grafana is exposed through its Helm chart as a LoadBalancer. Its IP is stored as a SealedSecret, and a PostSync job patches it onto the Service. Seal an IP from your MetalLB range on a machine with cluster access:
+Both are exposed through Traefik by their Helm charts:
 
-```bash
-echo -n "<IP address that falls within the metallb range you previously set>" | kubeseal --raw --namespace monitoring --name grafana-lb-ip --controller-namespace kube-system --controller-name sealed-secrets
-```
-
-Put the output in `sealedSecret.encryptedData.loadBalancerIP` in `helm/grafana/values.yaml`, then sync the Grafana app. Don't apply a manual Service named `grafana`, because Argo CD will revert it on the next sync.
-
-Prometheus is still exposed with a manually applied LoadBalancer Service. Adapt it with your own IP address and then access it at the IP + port you've set:
-
-```bash
-apiVersion: v1
-kind: Service
-metadata:
-  name: prometheus-external
-  namespace: monitoring
-spec:
-  selector:
-    prometheus: prometheus-persistent
-  type: LoadBalancer
-  ports:
-    - name: web
-      protocol: TCP
-      port: 9090
-      targetPort: web
-  loadBalancerIP: <IP address that falls within the metallb range you previously set>
-```
-
-Save that to a file and then use `kubectl apply -f <file name>` to get a working URL you can use (e.g. `http://<the IP you set>"<the port you set>`).
+- Grafana: `http://grafana.nathanthomas.internal`
+- Prometheus: `http://prometheus.nathanthomas.internal`
 
 The default username/password for Grafana is `admin` and `admin`, but you should change the password immediately on accessing the dashboard.
 
@@ -926,26 +902,11 @@ Once logged in, go to add a new data source here:
 
 ![New Data Source](./assets/new-data-source.png)
 
-Get the IP and port for your Promethues instance using this command:
-
-```bash
-root@control01:~/monitoring/grafana# kubectl get services -n monitoring
-NAME                  TYPE           CLUSTER-IP      EXTERNAL-IP     PORT(S)             AGE
-.
-.
-prometheus-external   LoadBalancer   10.43.167.23    192.168.0.205   9090:32545/TCP      12d
-prometheus            ClusterIP      10.43.108.243   <none>          9090/TCP            12d
-.
-.
-```
-
-In the above example with demo data, you'd use 10.43.108.24:9090 as your IP and port for the data source.
-
-From there, select Prometheus as your new data source:
+Select Prometheus as your new data source:
 
 ![New Prometheus Data Source](./assets/prometheus-data-source.png)
 
-Add the IP and port we just got to this input:
+Enter `http://prometheus:9090` as the URL. Grafana runs in the same namespace, so it can use the service name instead of an IP:
 
 ![New Prometheus Data Source URL](./assets/prometheus-data-source-url.png)
 
@@ -980,15 +941,36 @@ Great job! Let's move on to metrics!
 
 ## Adding Loki and Alloy
 
-As it turns out, we're not quite done with our monitoring configuration. K3s doesn't quite work as easily with our monitoring setup as we'd like given it's a lighter weight setup than full K8s.
+Prometheus covers metrics. For logs, this repo uses two apps in the `logging` namespace:
 
-To fix this, we need to add Grafana Loki and Alloy.
+- [Loki](https://grafana.com/docs/loki/latest) (`grafana-loki-app`) stores logs. It runs as a single pod with a 20Gi Longhorn volume and deletes logs after 30 days.
+- [Alloy](https://grafana.com/docs/alloy/latest) (`grafana-alloy-app`) runs on every node and sends each pod's logs to Loki.
 
-TODO: Describe setting up Loki and Alloy.
+In Argo CD, sync the logging namespace app, then `grafana-loki-app`, then `grafana-alloy-app`. Check that they're running:
+
+```bash
+kubectl get pods -n logging
+```
+
+You should see one `loki-0`, one `loki-gateway`, and an `alloy` pod for each node.
+
+In Grafana, add a Loki data source with this URL:
+
+```bash
+http://loki-gateway.logging.svc.cluster.local
+```
+
+Then try a query in Explore:
+
+```bash
+{namespace="monitoring"}
+```
+
+To change how long logs are kept, edit `retention_period` in `argocd/apps/logging/grafana-loki-app.yaml`. To change what's collected, edit the Alloy config in `argocd/apps/logging/grafana-alloy-app.yaml`.
 
 ## Finishing Up
 
-The last thing that you should do is hop into the ArgoCD dashboard (via whatever IP you set it to for external) and deploy all the root/namespaces/apps there.
+The last thing that you should do is hop into the ArgoCD dashboard (`http://argocd.nathanthomas.internal`) and deploy all the root/namespaces/apps there.
 
 You'll also end up redeploying ArgoCD there, so it's now fully in control of its own deployment as well.
 

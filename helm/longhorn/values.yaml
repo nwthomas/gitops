@@ -7,6 +7,9 @@ longhorn:
     annotations:
       traefik.ingress.kubernetes.io/router.entrypoints: web
 
+  persistence:
+    defaultClassReplicaCount: 3
+
   defaultSettings:
     defaultDataPath: /storage01
     # Stale replicas on red5 filled its disk and blocked volume recovery
