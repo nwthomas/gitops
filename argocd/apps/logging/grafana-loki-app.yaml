@@ -48,11 +48,17 @@ spec:
             reporting_enabled: false
         singleBinary:
           replicas: 1
+          nodeSelector:
+            node-type: worker
+            kubernetes.io/arch: arm64
           persistence:
             storageClass: longhorn
             size: 20Gi
         gateway:
           verboseLogging: false
+          nodeSelector:
+            node-type: worker
+            kubernetes.io/arch: arm64
           metrics:
             enabled: false
 

@@ -21,6 +21,9 @@ spec:
     metadata:
       labels:
         app: grafana
+      annotations:
+        # Restarts Grafana when its data sources change
+        checksum/datasources: {{ toYaml .Values.datasources | sha256sum }}
     spec:
       containers:
         - env: []
@@ -44,6 +47,9 @@ spec:
             - mountPath: /var/lib/grafana
               name: grafana-storage
               readOnly: false
+            - mountPath: /etc/grafana/provisioning/datasources
+              name: datasources
+              readOnly: true
       nodeSelector:
         {{- toYaml .Values.nodeSelector | nindent 8 }}
       securityContext:
@@ -55,3 +61,6 @@ spec:
         - name: grafana-storage
           persistentVolumeClaim:
             claimName: longhorn-grafana-pvc
+        - name: datasources
+          configMap:
+            name: grafana-datasources

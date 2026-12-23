@@ -898,19 +898,9 @@ Both are exposed through Traefik by their Helm charts:
 
 The default username/password for Grafana is `admin` and `admin`, but you should change the password immediately on accessing the dashboard.
 
-Once logged in, go to add a new data source here:
+The Prometheus and Loki data sources are already set up, from `datasources` in `helm/grafana/values.yaml`. To add or change one, edit that list and sync the Grafana app.
 
-![New Data Source](./assets/new-data-source.png)
-
-Select Prometheus as your new data source:
-
-![New Prometheus Data Source](./assets/prometheus-data-source.png)
-
-Enter `http://prometheus:9090` as the URL. Grafana runs in the same namespace, so it can use the service name instead of an IP:
-
-![New Prometheus Data Source URL](./assets/prometheus-data-source-url.png)
-
-Scroll to the bottom and click "Save and Test." From here, you should be goop to add dashboards. You can do this by going to this location:
+From here, you should be good to add dashboards. You can do this by going to this location:
 
 ![New Dashboard](./assets/new-dashboard.png)
 
@@ -954,13 +944,7 @@ kubectl get pods -n logging
 
 You should see one `loki-0`, one `loki-gateway`, and an `alloy` pod for each node.
 
-In Grafana, add a Loki data source with this URL:
-
-```bash
-http://loki-gateway.logging.svc.cluster.local
-```
-
-Then try a query in Explore:
+In Grafana, open Explore, pick the `loki` data source, switch the query from Builder to Code, and try:
 
 ```bash
 {namespace="monitoring"}

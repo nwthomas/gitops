@@ -20,8 +20,24 @@ ingress:
   className: traefik
   host: grafana.nathanthomas.internal
 
+# Loaded when Grafana starts, and read-only in its UI. Dashboards refer to data
+# sources by uid, so don't change these.
+datasources:
+  - name: prometheus
+    uid: df38l0xdzzv9cb
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+  - name: loki
+    uid: bg86bzvlih69sc
+    type: loki
+    access: proxy
+    url: http://loki-gateway.logging.svc.cluster.local
+
 nodeSelector:
   node-type: worker
+  kubernetes.io/arch: arm64
 
 securityContext:
   fsGroup: 65534
