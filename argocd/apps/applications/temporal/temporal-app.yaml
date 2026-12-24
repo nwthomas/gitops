@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: temporal-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/nwthomas/gitops.git
+    path: helm/temporal
+    targetRevision: main
+    helm:
+      # Made by scripts/seal-folklore-secrets.mjs
+      valueFiles:
+        - sealed-values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: applications
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - Prune=true

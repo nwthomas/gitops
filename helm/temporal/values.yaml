@@ -1,0 +1,45 @@
+# Keep the server and tools on the same version, since the tools set up the database that the server expects
+server:
+  image: docker.io/temporalio/server:1.32.0
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+tools:
+  image: docker.io/temporalio/admin-tools:1.32.0
+
+ui:
+  image: docker.io/temporalio/ui:2.58.1
+  # The namespace that the UI opens on
+  defaultNamespace: folklore
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# One for each app that runs workflows, which keeps their workflows apart. Apps connect to `temporal:7233`.
+# `retention` is how long finished workflows are kept, and only applies when the namespace is created.
+namespaces:
+  - name: folklore
+    retention: 7d
+
+database:
+  port: 5432
+  # The most connections that each of the server's pools opens
+  maxConnections: 5
+  # `host`, `user`, `password`, and `ca.crt`, made by scripts/seal-folklore-secrets.mjs
+  sealedSecret:
+    encryptedData: {}
+
+ingress:
+  className: traefik
+  host: temporal.nathanthomas.internal
+
+nodeSelector:
+  node-type: worker
+  kubernetes.io/arch: arm64

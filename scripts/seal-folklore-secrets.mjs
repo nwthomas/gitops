@@ -1,4 +1,5 @@
-// Seals the settings each Folklore app needs, and only those, from one or more env files. Later files win.
+// Seals the settings that Temporal and each Folklore app need, and only those, from one or more env files.
+// Later files win.
 //
 //   node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env
 //
@@ -7,14 +8,14 @@
 // Sealing gives new output every time, so sealing an app again restarts its pods on the next sync.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 
 const NAMESPACE = "applications";
 const KUBESEAL =
   "kubeseal --controller-name sealed-secrets --controller-namespace kube-system -o json";
-const OUTPUT_DIRECTORY = join(import.meta.dirname, "../helm/folklore");
+const HELM_DIRECTORY = join(import.meta.dirname, "../helm");
 
 const shared = [
   "DATABASE_URL",
@@ -106,7 +107,7 @@ const apps = {
   },
   temporal: {
     database: {
-      secret: "folklore-temporal",
+      secret: "temporal",
       renamed: {
         host: "TEMPORAL_DB_HOST",
         user: "TEMPORAL_DB_USER",
@@ -141,7 +142,6 @@ if (!env.KUBESEAL_SSH_HOST) {
 }
 
 env.DATABASE_CA_CERT ||= readDatabaseCertificate();
-mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
 
 for (const app of chosenApp === "all" ? Object.keys(apps) : [chosenApp]) {
   sealApp(app);
@@ -188,7 +188,11 @@ function sealApp(app) {
     console.log(`${name}: ${Object.keys(data).join(", ")}`);
   }
 
-  const file = join(OUTPUT_DIRECTORY, `${app}-sealed-values.yaml`);
+  // Temporal isn't only for Folklore, so its file is with its own chart
+  const file =
+    app === "temporal"
+      ? join(HELM_DIRECTORY, "temporal/sealed-values.yaml")
+      : join(HELM_DIRECTORY, "folklore", `${app}-sealed-values.yaml`);
 
   // JSON is valid YAML, and this avoids a YAML dependency.
   writeFileSync(

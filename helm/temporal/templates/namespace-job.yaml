@@ -1,0 +1,41 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: temporal-namespaces
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    # Runs once the server is ready to answer.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        {{- include "temporal.selectorLabels" "temporal-namespaces" | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "temporal.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: namespaces
+          image: {{ .Values.tools.image }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              {{- range .Values.namespaces }}
+              temporal operator namespace describe --namespace {{ .name }} >/dev/null 2>&1 ||
+                temporal operator namespace create --namespace {{ .name }} --retention {{ .retention }}
+              {{- end }}
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal:7233
+          securityContext:
+            {{- include "temporal.containerSecurityContext" . | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

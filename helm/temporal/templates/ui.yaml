@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "temporal.selectorLabels" "temporal-ui" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "temporal.selectorLabels" "temporal-ui" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "temporal.selectorLabels" "temporal-ui" | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "temporal.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: ui
+          image: {{ .Values.ui.image }}
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal:7233
+            - name: TEMPORAL_DEFAULT_NAMESPACE
+              value: {{ .Values.ui.defaultNamespace | quote }}
+            # The route is plain HTTP, where browsers drop the secure cookie that the UI's buttons need
+            - name: TEMPORAL_CSRF_COOKIE_INSECURE
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.ui.resources | nindent 12 }}
+          securityContext:
+            {{- include "temporal.containerSecurityContext" . | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "temporal.selectorLabels" "temporal-ui" | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "temporal.selectorLabels" "temporal-ui" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

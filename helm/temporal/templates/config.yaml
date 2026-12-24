@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "temporal.selectorLabels" "temporal" | nindent 4 }}
+  annotations:
+    # Before the schema job, which runs the script
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  # The server needs this file to exist, but its defaults are fine
+  dynamicconfig.yaml: |
+    {}
+  # `setup-schema` leaves an existing database alone, and `update-schema` only applies what's missing
+  setup-schema.sh: |
+    set -eu
+
+    for database in temporal temporal_visibility; do
+      schema=temporal
+      if [ "$database" = temporal_visibility ]; then schema=visibility; fi
+
+      set -- --plugin postgres12 --ep "$TEMPORAL_DB_HOST" -p "$TEMPORAL_DB_PORT" -u "$TEMPORAL_DB_USER" \
+        --tls --tls-ca-file "$TEMPORAL_DB_CA_FILE" --tls-server-name "$TEMPORAL_DB_HOST" --db "$database"
+      temporal-sql-tool "$@" setup-schema -v 0.0
+      temporal-sql-tool "$@" update-schema -d "/etc/temporal/schema/postgresql/v12/$schema/versioned"
+    done

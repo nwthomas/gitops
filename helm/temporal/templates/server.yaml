@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "temporal.selectorLabels" "temporal" | nindent 4 }}
+spec:
+  replicas: 1
+  # Two servers at once would open twice the database connections.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "temporal.selectorLabels" "temporal" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "temporal.selectorLabels" "temporal" | nindent 8 }}
+      annotations:
+        # Pods read secrets only when they start, so new sealed values replace them.
+        checksum/secret: {{ .Values.database.sealedSecret | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      # Kubernetes would otherwise add variables for every service in the namespace.
+      enableServiceLinks: false
+      securityContext:
+        {{- include "temporal.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: server
+          image: {{ .Values.server.image }}
+          env:
+            - name: DB
+              value: postgres12
+            - name: DB_PORT
+              value: {{ .Values.database.port | quote }}
+            {{- include "temporal.databaseVariable" (list "POSTGRES_SEEDS" "host") | nindent 12 }}
+            {{- include "temporal.databaseVariable" (list "POSTGRES_USER" "user") | nindent 12 }}
+            {{- include "temporal.databaseVariable" (list "POSTGRES_PWD" "password") | nindent 12 }}
+            - name: SQL_TLS_ENABLED
+              value: "true"
+            - name: SQL_CA
+              value: /etc/temporal/tls/ca.crt
+            - name: SQL_HOST_VERIFICATION
+              value: "true"
+            {{- include "temporal.databaseVariable" (list "SQL_HOST_NAME" "host") | nindent 12 }}
+            {{- range list "SQL_MAX_CONNS" "SQL_MAX_IDLE_CONNS" "SQL_VIS_MAX_CONNS" "SQL_VIS_MAX_IDLE_CONNS" }}
+            - name: {{ . }}
+              value: {{ $.Values.database.maxConnections | quote }}
+            {{- end }}
+            - name: BIND_ON_IP
+              value: "0.0.0.0"
+            - name: DYNAMIC_CONFIG_FILE_PATH
+              value: /config/dynamicconfig.yaml
+          ports:
+            - name: grpc
+              containerPort: 7233
+          startupProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          securityContext:
+            {{- include "temporal.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: database-ca
+              mountPath: /etc/temporal/tls
+              readOnly: true
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          configMap:
+            name: temporal
+        {{- include "temporal.databaseCaVolume" . | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# The server has no login, so only the UI is reachable from outside the cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "temporal.selectorLabels" "temporal" | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "temporal.selectorLabels" "temporal" | nindent 4 }}
+  ports:
+    - name: grpc
+      port: 7233
+      targetPort: grpc

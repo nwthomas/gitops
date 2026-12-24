@@ -831,7 +831,7 @@ TODO: Describe setting up Terraform-based applying of secrets from files in the 
 
 ### Folklore's Secrets
 
-Folklore's apps read their secrets from sealed value files in `helm/folklore/`. A script makes them, giving each app only the settings it needs.
+Folklore's apps read their secrets from sealed value files in `helm/folklore/`, and Temporal from `helm/temporal/sealed-values.yaml`. A script makes them, giving each app only the settings it needs.
 
 First, make a file outside this repo for details that don't belong in a public one, such as `~/.config/folklore/cluster.env`:
 
@@ -861,6 +861,12 @@ kubectl label node <node name> folklore/sandbox-host=true
 ```
 
 Commit the files the script writes, and Argo CD creates each secret before the pods that use it.
+
+### Temporal
+
+`temporal-app` runs one Temporal server that any app can use, at `temporal:7233`, or `temporal.applications:7233` from another Kubernetes namespace. Its databases are in `folklore-postgres`, described below. The UI is at `http://temporal.nathanthomas.internal`, and has no login.
+
+To add an app, give it a Temporal namespace under `namespaces` in `helm/temporal/values.yaml` and sync `temporal-app`.
 
 ### Folklore's Database
 
@@ -910,7 +916,7 @@ If the original cluster is gone, a new one won't save backups into a folder that
 
 Don't seal `folklore` or `sandbox-host` again before step 3. The copy reads the Supabase settings from the cluster's current `folklore-worker` secret.
 
-Temporal can start before the move, since it brings no data along. Keep `folklore-worker` at 0 replicas until step 4, and don't sync `folklore-app`, which would start it again. Otherwise it would run Supabase's work on the new Temporal. The UI is at `http://temporal.nathanthomas.internal`, and has no login.
+Temporal can start before the move, since it brings no data along. Keep `folklore-worker` at 0 replicas until step 4, and don't sync `folklore-app`, which would start it again. Otherwise it would run Supabase's work on the new Temporal.
 
 1. Stop everything that writes to Supabase: any web app, worker, and Temporal server running on your computer, the sandbox host's `folklore-host` service, and the apps in the cluster:
 
@@ -950,7 +956,7 @@ Temporal can start before the move, since it brings no data along. Keep `folklor
    done
    ```
 
-4. Commit and push, then sync `folklore-temporal-app`, `folklore-app`, and `folklore-sandbox-host-app`, in that order.
+4. Commit and push, then sync `temporal-app`, `folklore-app`, and `folklore-sandbox-host-app`, in that order.
 5. Once everything works, delete the copy job:
 
    ```bash

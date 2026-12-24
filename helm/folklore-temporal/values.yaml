@@ -1,3 +1,0 @@
-ingress:
-  className: traefik
-  host: temporal.nathanthomas.internal

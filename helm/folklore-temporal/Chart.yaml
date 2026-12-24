@@ -1,5 +1,0 @@
-apiVersion: v2
-name: folklore-temporal
-description: This cluster's additions to the Temporal chart in the Folklore repo
-type: application
-version: 0.1.0

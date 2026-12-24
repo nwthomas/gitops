@@ -1,0 +1,5 @@
+apiVersion: v2
+name: temporal
+description: A Temporal server and UI that any app in the cluster can run workflows on
+type: application
+version: 0.1.0

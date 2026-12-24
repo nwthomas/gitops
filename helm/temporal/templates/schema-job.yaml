@@ -1,0 +1,51 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: temporal-schema
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    # Runs after the secret and before the server, which refuses an older schema.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "temporal.selectorLabels" "temporal-schema" | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "temporal.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: schema
+          image: {{ .Values.tools.image }}
+          command: [/bin/sh, /config/setup-schema.sh]
+          env:
+            {{- include "temporal.databaseVariable" (list "TEMPORAL_DB_HOST" "host") | nindent 12 }}
+            {{- include "temporal.databaseVariable" (list "TEMPORAL_DB_USER" "user") | nindent 12 }}
+            {{- include "temporal.databaseVariable" (list "SQL_PASSWORD" "password") | nindent 12 }}
+            - name: TEMPORAL_DB_PORT
+              value: {{ .Values.database.port | quote }}
+            - name: TEMPORAL_DB_CA_FILE
+              value: /etc/temporal/tls/ca.crt
+          securityContext:
+            {{- include "temporal.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: database-ca
+              mountPath: /etc/temporal/tls
+              readOnly: true
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          configMap:
+            name: temporal
+        {{- include "temporal.databaseCaVolume" . | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
