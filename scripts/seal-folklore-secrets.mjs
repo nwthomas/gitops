@@ -1,5 +1,5 @@
-// Seals the settings that Temporal and each Folklore app need, and only those, from one or more env files.
-// Later files win.
+// Seals the settings that each Folklore app, Temporal, and the Cloudflare tunnel need, and only those, from one
+// or more env files. Later files win.
 //
 //   node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env
 //
@@ -116,7 +116,16 @@ const apps = {
       },
     },
   },
+  "cloudflare-tunnel": {
+    tunnel: {
+      secret: "cloudflare-tunnel",
+      renamed: { token: "CLOUDFLARE_TUNNEL_TOKEN" },
+    },
+  },
 };
+
+// These aren't only for Folklore, so their sealed values are with their own charts.
+const appsWithOwnChart = ["temporal", "cloudflare-tunnel"];
 
 const [chosenApp, ...envFiles] = process.argv.slice(2);
 
@@ -188,11 +197,9 @@ function sealApp(app) {
     console.log(`${name}: ${Object.keys(data).join(", ")}`);
   }
 
-  // Temporal isn't only for Folklore, so its file is with its own chart
-  const file =
-    app === "temporal"
-      ? join(HELM_DIRECTORY, "temporal/sealed-values.yaml")
-      : join(HELM_DIRECTORY, "folklore", `${app}-sealed-values.yaml`);
+  const file = appsWithOwnChart.includes(app)
+    ? join(HELM_DIRECTORY, app, "sealed-values.yaml")
+    : join(HELM_DIRECTORY, "folklore", `${app}-sealed-values.yaml`);
 
   // JSON is valid YAML, and this avoids a YAML dependency.
   writeFileSync(

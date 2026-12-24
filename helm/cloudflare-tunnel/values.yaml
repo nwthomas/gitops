@@ -1,0 +1,26 @@
+image: docker.io/cloudflare/cloudflared:2026.12.2
+
+# Each copy runs on its own node, so losing one doesn't stop the traffic
+replicas: 2
+
+# The only apps the tunnel can reach. Their public addresses are set in Cloudflare, as docs/SETUP.md describes.
+# `port` is the one the app's pods listen on.
+apps:
+  - name: folklore-web
+    port: 3000
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+nodeSelector:
+  node-type: worker
+  kubernetes.io/arch: arm64
+
+# `token`, made by scripts/seal-folklore-secrets.mjs
+tunnel:
+  sealedSecret:
+    encryptedData: {}

@@ -510,6 +510,27 @@ Give it a `ClusterIP` service and an Ingress like the one in `helm/grafana/templ
 
 These names use plain `http://`. Public certificate authorities can't issue certificates for `.internal` names.
 
+### Public Access with a Cloudflare Tunnel
+
+Some things on the internet need to reach an app, such as GitHub sending webhooks to Folklore. `cloudflare-tunnel-app` connects out to Cloudflare, which sends requests for a public name back through it over HTTPS. No router ports are open, and it doesn't use Tailscale or Traefik.
+
+The domain's DNS has to be on Cloudflare. Then:
+
+1. In Cloudflare's Zero Trust dashboard, create a tunnel of the Cloudflared type. Copy its token from the install command, which is the long text starting with `ey`.
+2. Add the token to the file from [Folklore's Secrets](#folklores-secrets) as `CLOUDFLARE_TUNNEL_TOKEN=<token>`, and seal it:
+
+   ```bash
+   node scripts/seal-folklore-secrets.mjs cloudflare-tunnel ~/.config/folklore/cluster.env
+   ```
+
+3. Commit and push, then sync `applications-app` and `cloudflare-tunnel-app`. The tunnel should then say `Healthy` in Cloudflare.
+4. Add a public hostname to the tunnel for each thing to expose. Give it a path unless the whole app should be public. For Folklore's webhooks:
+   - Hostname: the public name in the GitHub App's webhook URL. Delete that name's old DNS record first, if it has one.
+   - Path: `api/v1/webhooks/github$`
+   - Service: `http://folklore-web:80`
+
+The tunnel can only reach the apps under `apps` in `helm/cloudflare-tunnel/values.yaml`, so add any new one there too.
+
 ## Storage
 
 Next, we're going to boostrap Longhorn for our file storage. This will enable us to use the NVMe drives on our Pis. We'll later move to using ArgoCD and Helm charts as the source of truth for these, but that will come later.
@@ -831,7 +852,7 @@ TODO: Describe setting up Terraform-based applying of secrets from files in the 
 
 ### Folklore's Secrets
 
-Folklore's apps read their secrets from sealed value files in `helm/folklore/`, and Temporal from `helm/temporal/sealed-values.yaml`. A script makes them, giving each app only the settings it needs.
+Folklore's apps read their secrets from sealed value files in `helm/folklore/`, and Temporal and the Cloudflare tunnel from `sealed-values.yaml` in their own charts. A script makes them, giving each app only the settings it needs.
 
 First, make a file outside this repo for details that don't belong in a public one, such as `~/.config/folklore/cluster.env`:
 
@@ -848,7 +869,7 @@ FOLKLORE_HOST_DESKTOP_PORT=<port>
 FOLKLORE_SANDBOX_HOSTS=<IP address>
 ```
 
-Then run the script with Node 24, naming `postgres`, `folklore`, `sandbox-host`, `temporal`, or `all`. Later files override earlier ones:
+Then run the script with Node 24, naming `postgres`, `folklore`, `sandbox-host`, `temporal`, `cloudflare-tunnel`, or `all`. Later files override earlier ones:
 
 ```bash
 node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env

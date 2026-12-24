@@ -1,0 +1,10 @@
+# Made by scripts/seal-folklore-secrets.mjs
+{
+  "tunnel": {
+    "sealedSecret": {
+      "encryptedData": {
+        "token": "AgA14iohq/yfdW//Fe2vbephphj8RZVYHlDq67lqP42Nd6AoHosKZl5okGWw/J7FGmxlnEXC5OYEDNW2/KDS/YVQPFTElYR8nqKSom7iHUE3x/la5mXzUufapGGe0etg0waoGpxFIUb4X6GECgS3w9xypfBgxpEbMDJm0CuKLcrKHCbo+zecOODa2ja7j3OuYbBR8n3NazIVgNsMiyMhEXwpfsOg84XpYDS/kyObHgdnKuMva1zH1ulVClx2NlMnQx6iXTuEYUkH+u481XhNOrGIy/BhtQbXDZXsi7MP/NHxNJc/CVMq9m75L46G466KcfMxlYcuRP/muMCxU2OEEygFPwugZxKdA1AyCbl1usRSokMUB1/Ax3y2QLLZksu81BI7YKmSJEvS7u7nXBV2o7aRQsFCVD1Jqns0MNntoI3PvBOlRIU7fZw6SFMj1n+nkxMTawHzA6v8teFoDdfr72rA4QhytFcVOyLGLqbRp4ykx/JqSp48C3A0e2HUoVhcm8uteou/J0j8xCo1gjKhNRP/iZVIEuIRuX64xMX9FSV/phHDP213foCDM4v9EcrEziIAMnFshY5FhSlhXDmSXub8qD0oMxrpugoZO7JT5qqy/YrwhJ2Q2hS4aBHeH3DWTJ1OlVUyyoffYoz6yPuXYc/2oZYPt6FJhDxns8L6xn/Ejrt42kF/pi8kWScQwxdiDq5PiedP8YT0JSp0d40y8RNn4rBxTi3Vt5DlLk7NUF7ULBYV3vjM4eVCKjljWzD1bbLNCd0VnnWAggabkvkIJO2DY3NT/S+MsLRAgWFQauiq7nr5ke9P1fB0NFY0ZYry5O+pZojxg1D+Fihy4o1+WYaYggcAt+Ex7pjZvDADwdixvdLSHEfJs2Cua+Dv03Zclq60c7HwvyNxb6GxBJAiTXV+xaEq7GOYosaGqnRA5uGTHCkGmKxeSZl9"
+      }
+    }
+  }
+}

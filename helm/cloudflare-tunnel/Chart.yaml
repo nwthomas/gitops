@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cloudflare-tunnel
+description: Lets chosen apps be reached from the internet through Cloudflare, with no open router ports
+type: application
+version: 0.1.0
