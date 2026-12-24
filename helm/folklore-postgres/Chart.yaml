@@ -1,0 +1,5 @@
+apiVersion: v2
+name: folklore-postgres
+description: The Postgres cluster for Folklore and its Temporal server, run by CloudNativePG
+type: application
+version: 0.1.0

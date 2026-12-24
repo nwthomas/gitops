@@ -13,8 +13,9 @@ If you want to implement this for yourself, please follow the [setup document](.
 ## Features
 
 - App-of-apps: A root Argo CD Application deployment schema which recursively manages child apps
-- Namespace deployments: `argocd`, `cert-manager`, `kube-system`, `logging`, `longhorn-system`, `metallb-system`, `monitoring`, and `applications`
+- Namespace deployments: `argocd`, `cert-manager`, `cnpg-system`, `kube-system`, `logging`, `longhorn-system`, `metallb-system`, `monitoring`, and `applications`
 - Cert-manager: X.509 certificate management for Kubernetes
+- CloudNativePG: Postgres clusters, with Folklore's database as the first
 - Longhorn: Distributed on-prem file storage with multiple storage classes
 - Metal LB: An on-prem native software load balancer, which gives Traefik its fixed IP
 - Traefik: Routes `<app>.nathanthomas.internal` names to apps, reachable from anywhere over Tailscale
@@ -40,6 +41,7 @@ Work for this repository is housed in this [Trello board](https://trello.com/b/H
 │   │   ├── applications/                        #
 │   │   ├── argocd/                              #
 │   │   ├── cert-manager/                        #
+│   │   ├── cnpg-system/                         #
 │   │   ├── kube-system/                         #
 │   │   ├── logging/                             #
 │   │   ├── longhorn-system/                     #
@@ -50,6 +52,8 @@ Work for this repository is housed in this [Trello board](https://trello.com/b/H
 ├── helm/                                        # Helm charts
 │   ├── argocd/                                  #
 │   ├── cert-manager/                            #
+│   ├── folklore/                                #
+│   ├── folklore-postgres/                       #
 │   ├── grafana/                                 #
 │   ├── longhorn/                                #
 │   ├── metallb-config/                          #

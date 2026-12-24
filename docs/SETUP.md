@@ -848,7 +848,7 @@ FOLKLORE_HOST_DESKTOP_PORT=<port>
 FOLKLORE_SANDBOX_HOSTS=<IP address>
 ```
 
-Then run the script with Node 24, naming `folklore`, `sandbox-host`, `temporal`, or `all`. Later files override earlier ones:
+Then run the script with Node 24, naming `postgres`, `folklore`, `sandbox-host`, `temporal`, or `all`. Later files override earlier ones:
 
 ```bash
 node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env
@@ -861,6 +861,101 @@ kubectl label node <node name> folklore/sandbox-host=true
 ```
 
 Commit the files the script writes, and Argo CD creates each secret before the pods that use it.
+
+### Folklore's Database
+
+`folklore-postgres` is one Postgres cluster for both Folklore and Temporal, run by [CloudNativePG](https://cloudnative-pg.io). It holds the `folklore`, `temporal`, and `temporal_visibility` databases. Apps connect to `folklore-postgres-rw`, which always leads to the primary.
+
+It backs up every night, and saves every change as it happens, to the same S3-compatible storage as Folklore's files.
+
+To create it:
+
+1. Make a bucket named `folklore-postgres-backups` on that storage. Let the key in Folklore's `FOLKLORE_S3_*` settings read, write, and delete in it.
+2. Generate the database's passwords into the file from the section above:
+
+   ```bash
+   printf 'FOLKLORE_DB_PASSWORD=%s\nTEMPORAL_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" >> ~/.config/folklore/cluster.env
+   ```
+
+3. Seal them with the storage's address and keys, then commit and push the result:
+
+   ```bash
+   node scripts/seal-folklore-secrets.mjs postgres ../folklore/.env ~/.config/folklore/cluster.env
+   ```
+
+4. In Argo CD, sync `root-app`, `cnpg-system-namespace-app`, `cnpg-operator-app`, and `cnpg-backup-plugin-app`. Then sync `applications-app` and `folklore-postgres-app`.
+5. Wait for the cluster to say `Cluster in healthy state` and the first backup to say `completed`:
+
+   ```bash
+   kubectl get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io -n applications
+   ```
+
+To give it more space, raise `storage.size` in `helm/folklore-postgres/values.yaml` and sync. It can't shrink.
+
+If the storage is unreachable, changes wait on the database's own disk, and could fill it after several days.
+
+#### Restoring a Backup
+
+You can go back to any moment since the oldest backup, which is usually one to two days ago. This restores into a second cluster, `folklore-postgres-restored`, and leaves the original alone. To choose a moment, set `targetTime` in the file first:
+
+```bash
+kubectl apply -f scripts/restore-folklore-postgres.yaml
+```
+
+Copy what you need from it, then delete it with `kubectl delete -f`. Its volume stays in Longhorn until you delete that too.
+
+If the original cluster is gone, a new one won't save backups into a folder that already has some. Give it another by adding `serverName` beside `barmanObjectName` in `helm/folklore-postgres/templates/cluster.yaml`.
+
+#### Moving From Supabase
+
+Don't seal `folklore`, `sandbox-host`, or `temporal` again before step 3. The copy reads the Supabase settings from the cluster's current `folklore-worker` secret.
+
+1. Stop everything that writes to Supabase: any web app, worker, and Temporal server running on your computer, the sandbox host's `folklore-host` service, and the apps in the cluster:
+
+   ```bash
+   kubectl scale deployment folklore-web folklore-worker -n applications --replicas=0
+   ```
+
+2. Copy the data. The log should end with "every row count matches":
+
+   ```bash
+   kubectl apply -f scripts/copy-supabase-to-folklore-postgres.yaml
+   ```
+
+   ```bash
+   kubectl logs -n applications -f job/folklore-copy-supabase
+   ```
+
+3. Point the apps at the new database. These lines override the Supabase settings in Folklore's `.env`:
+
+   ```bash
+   (
+     file=~/.config/folklore/cluster.env
+     password=$(sed -n 's/^FOLKLORE_DB_PASSWORD=//p' "$file")
+     certificate=$(kubectl get secret folklore-postgres-tls -n applications -o jsonpath='{.data.ca\.crt}')
+     cat >> "$file" <<END
+   DATABASE_URL=postgresql://folklore:$password@folklore-postgres-rw:5432/folklore
+   DATABASE_CA_CERT=$certificate
+   TEMPORAL_DB_HOST=folklore-postgres-rw
+   TEMPORAL_DB_USER=temporal
+   END
+   )
+   ```
+
+   ```bash
+   for app in folklore sandbox-host temporal; do
+     node scripts/seal-folklore-secrets.mjs $app ../folklore/.env ~/.config/folklore/cluster.env
+   done
+   ```
+
+4. Commit and push, then sync `folklore-temporal-app`, `folklore-app`, and `folklore-sandbox-host-app`, in that order.
+5. Once everything works, delete the copy job:
+
+   ```bash
+   kubectl delete -f scripts/copy-supabase-to-folklore-postgres.yaml
+   ```
+
+Keep the Supabase project until a backup made after the move says `completed`. To go back, take the lines from step 3 out of the file, seal again, and sync. Anything saved after the move stays behind.
 
 ## Misellanenous Commands
 

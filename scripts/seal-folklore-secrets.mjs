@@ -35,7 +35,30 @@ const github = [
 
 // For each app: where its chart expects a secret's sealed values, the secret's name, and what goes in it.
 // Settings are listed by their name in the env files; `files` and `renamed` map a key in the secret to one.
+// `fixed` holds values that are the same everywhere.
 const apps = {
+  postgres: {
+    folkloreRole: {
+      secret: "folklore-postgres-folklore-role",
+      fixed: { username: "folklore" },
+      renamed: { password: "FOLKLORE_DB_PASSWORD" },
+    },
+    temporalRole: {
+      secret: "folklore-postgres-temporal-role",
+      fixed: { username: "temporal" },
+      renamed: { password: "TEMPORAL_DB_PASSWORD" },
+    },
+    // The same storage as Folklore's files, in a bucket of its own that the chart names
+    backups: {
+      secret: "folklore-postgres-backups",
+      renamed: {
+        endpoint: "FOLKLORE_S3_ENDPOINT",
+        region: "FOLKLORE_S3_REGION",
+        "access-key-id": "FOLKLORE_S3_ACCESS_KEY_ID",
+        "secret-access-key": "FOLKLORE_S3_SECRET_ACCESS_KEY",
+      },
+    },
+  },
   folklore: {
     web: {
       secret: "folklore-web",
@@ -176,7 +199,7 @@ function sealApp(app) {
 }
 
 function collectData(
-  { required = [], optional = [], files = {}, renamed = {} },
+  { required = [], optional = [], files = {}, renamed = {}, fixed = {} },
   problems,
 ) {
   const data = {};
@@ -201,6 +224,10 @@ function collectData(
     } else if (!optional.includes(name)) {
       problems.add(`${name} is missing or empty`);
     }
+  }
+
+  for (const [key, value] of Object.entries(fixed)) {
+    data[key] = encode(value);
   }
 
   for (const [key, name] of Object.entries(files)) {

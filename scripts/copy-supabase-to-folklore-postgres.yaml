@@ -1,0 +1,146 @@
+# Copies Folklore's data from Supabase into folklore-postgres, once. docs/SETUP.md has the full steps.
+#
+# Run it while the `folklore-worker` secret still holds the Supabase settings, with everything that writes to
+# Supabase stopped. It only reads from Supabase, and stops if the new database already has tables.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: folklore-copy-supabase
+  namespace: applications
+data:
+  copy.sh: |
+    set -euo pipefail
+
+    # The certificate may be PEM text or base64
+    case "$SOURCE_CA" in
+      *BEGIN*) printf '%b\n' "$SOURCE_CA" > /work/source-ca.crt ;;
+      *) printf '%s' "$SOURCE_CA" | base64 -d > /work/source-ca.crt ;;
+    esac
+
+    # The address's own options name a certificate file that isn't here
+    source_url="${SOURCE_URL%%\?*}"
+
+    source() {
+      PGSSLMODE=verify-full PGSSLROOTCERT=/work/source-ca.crt "$@"
+    }
+
+    target() {
+      PGSSLMODE=verify-full PGSSLROOTCERT=/target-ca/ca.crt PGHOST=folklore-postgres-rw \
+        PGDATABASE=folklore PGUSER="$TARGET_USER" PGPASSWORD="$TARGET_PASSWORD" "$@"
+    }
+
+    # Prints every table with its exact number of rows
+    count_rows() {
+      "$@" -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
+    SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname || '.' || tablename, schemaname, tablename)
+    FROM pg_tables WHERE schemaname IN ('public', 'drizzle') ORDER BY schemaname, tablename \gexec
+    SQL
+    }
+
+    case "$source_url" in
+      *@folklore-postgres*) echo "folklore-worker already points to the new database"; exit 1 ;;
+    esac
+
+    if [ -n "$(count_rows target psql)" ]; then
+      echo "The new database already has tables, so nothing was copied"
+      exit 1
+    fi
+
+    source psql "$source_url" -X -qAt -c \
+      "SELECT 'Copying ' || pg_size_pretty(pg_database_size(current_database())) || ' from Postgres ' || current_setting('server_version')"
+    count_rows source psql "$source_url" > /work/before
+    source pg_dump "$source_url" --format=custom --no-owner --no-privileges --schema=public --schema=drizzle \
+      --file=/work/folklore.dump
+
+    # The new database already has an empty `public` schema
+    pg_restore --list /work/folklore.dump | grep -vE ' (SCHEMA|COMMENT) - (SCHEMA )?public ' > /work/contents
+    target pg_restore --dbname=folklore --use-list=/work/contents --no-owner --no-privileges \
+      --single-transaction --exit-on-error /work/folklore.dump
+    target psql -X -q -c ANALYZE
+
+    count_rows source psql "$source_url" > /work/after
+    count_rows target psql > /work/copied
+
+    if ! diff /work/before /work/after; then
+      echo "Supabase changed during the copy: something is still writing to it"
+      exit 1
+    fi
+
+    if ! diff /work/before /work/copied; then
+      echo "The copy doesn't match Supabase"
+      exit 1
+    fi
+
+    cat /work/copied
+    echo "Copied $(wc -l < /work/copied) tables, and every row count matches"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: folklore-copy-supabase
+  namespace: applications
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        node-type: worker
+        kubernetes.io/arch: arm64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: copy
+          # The same image as helm/folklore-postgres/values.yaml
+          image: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
+          command: [bash, /scripts/copy.sh]
+          env:
+            - name: SOURCE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: folklore-worker
+                  key: DATABASE_URL
+            - name: SOURCE_CA
+              valueFrom:
+                secretKeyRef:
+                  name: folklore-worker
+                  key: DATABASE_CA_CERT
+            - name: TARGET_USER
+              valueFrom:
+                secretKeyRef:
+                  name: folklore-postgres-folklore-role
+                  key: username
+            - name: TARGET_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: folklore-postgres-folklore-role
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: target-ca
+              mountPath: /target-ca
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: scripts
+          configMap:
+            name: folklore-copy-supabase
+        - name: target-ca
+          secret:
+            secretName: folklore-postgres-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+        - name: work
+          emptyDir: {}

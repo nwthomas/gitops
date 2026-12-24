@@ -1,0 +1,60 @@
+# Apps connect to the primary at `folklore-postgres-rw`.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: folklore-postgres
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    # Argo CD never deletes the database, even if this file goes away
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  imageName: {{ .Values.image }}
+  instances: {{ .Values.instances }}
+
+  bootstrap:
+    initdb:
+      database: folklore
+      owner: folklore
+      secret:
+        name: folklore-postgres-folklore-role
+
+  managed:
+    roles:
+      - name: temporal
+        ensure: present
+        login: true
+        passwordSecret:
+          name: folklore-postgres-temporal-role
+
+  certificates:
+    serverCASecret: folklore-postgres-tls
+    serverTLSSecret: folklore-postgres-tls
+
+  postgresql:
+    # A commit waits for one standby, so losing the primary loses no data. With no standby up, commits continue.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    parameters:
+      shared_buffers: 512MB
+      # Stops a standby that is down for long from filling the primary's disk
+      max_slot_wal_keep_size: 10GB
+
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: folklore-postgres-backups
+
+  storage:
+    storageClass: longhorn-postgres
+    size: {{ .Values.storage.size }}
+
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
+
+  affinity:
+    podAntiAffinityType: required
+    nodeSelector:
+      {{- toYaml .Values.nodeSelector | nindent 6 }}

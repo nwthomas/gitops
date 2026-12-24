@@ -1,0 +1,40 @@
+# Keep the major version the same as compose.yaml in the Folklore repo
+image: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
+
+# One primary and two standbys, each on its own node
+instances: 3
+
+storage:
+  # For each instance. This can grow while running, but never shrink.
+  size: 50Gi
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+nodeSelector:
+  node-type: worker
+  kubernetes.io/arch: arm64
+
+# `username` and `password` for each role, made by scripts/seal-folklore-secrets.mjs
+folkloreRole:
+  sealedSecret:
+    encryptedData: {}
+temporalRole:
+  sealedSecret:
+    encryptedData: {}
+
+# A full backup each night, plus every change as it happens, so any moment within `retention` can be restored
+backups:
+  # On the same storage as Folklore's files, but only for these backups. Create it first.
+  bucket: folklore-postgres-backups
+  # Seconds, minutes, hours, day of month, month, day of week, in UTC
+  schedule: "0 0 10 * * *"
+  # Keeps the last two nightly backups or so. A backup goes once a newer one is also older than this.
+  retention: 1d
+  # The storage's address, region and keys, made by scripts/seal-folklore-secrets.mjs
+  sealedSecret:
+    encryptedData: {}

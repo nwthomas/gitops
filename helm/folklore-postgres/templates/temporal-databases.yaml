@@ -1,0 +1,18 @@
+# Temporal's own schema job fills these
+{{- range $manifest, $database := dict "temporal" "temporal" "temporal-visibility" "temporal_visibility" }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: folklore-postgres-{{ $manifest }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  cluster:
+    name: folklore-postgres
+  name: {{ $database }}
+  owner: temporal
+  databaseReclaimPolicy: retain
+{{- end }}

@@ -1,0 +1,76 @@
+{{- if not .Values.backups.sealedSecret.encryptedData }}
+{{- fail "The backups have no sealed storage settings: run scripts/seal-folklore-secrets.mjs, as docs/SETUP.md describes" }}
+{{- end }}
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: folklore-postgres-backups
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  encryptedData:
+    {{- toYaml .Values.backups.sealedSecret.encryptedData | nindent 4 }}
+  template:
+    metadata:
+      name: folklore-postgres-backups
+      namespace: {{ .Release.Namespace }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: folklore-postgres-backups
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  retentionPolicy: {{ .Values.backups.retention }}
+  configuration:
+    destinationPath: s3://{{ .Values.backups.bucket }}/
+    s3Credentials:
+      accessKeyId:
+        name: folklore-postgres-backups
+        key: access-key-id
+      secretAccessKey:
+        name: folklore-postgres-backups
+        key: secret-access-key
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  instanceSidecarConfiguration:
+    env:
+      # Set here instead of in `endpointURL`, which would put the address in this public repo
+      - name: AWS_ENDPOINT_URL_S3
+        valueFrom:
+          secretKeyRef:
+            name: folklore-postgres-backups
+            key: endpoint
+      - name: AWS_DEFAULT_REGION
+        valueFrom:
+          secretKeyRef:
+            name: folklore-postgres-backups
+            key: region
+      # Many S3-compatible servers reject the newer checksums that the client sends by default
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: folklore-postgres
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  cluster:
+    name: folklore-postgres
+  schedule: {{ .Values.backups.schedule | quote }}
+  # Takes the first one right away
+  immediate: true
+  backupOwnerReference: self
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

@@ -1,0 +1,67 @@
+# Every client has this CA sealed into its secret. CloudNativePG would replace its own about every 90 days, so
+# cert-manager makes one that lasts 10 years.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: folklore-postgres-self-signed
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: folklore-postgres-root
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: folklore-postgres-root
+  commonName: folklore-postgres-root
+  isCA: true
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  issuerRef:
+    name: folklore-postgres-self-signed
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: folklore-postgres
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  ca:
+    secretName: folklore-postgres-root
+---
+# The server's own certificate, which cert-manager renews and Postgres reloads
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: folklore-postgres-tls
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: folklore-postgres-tls
+  secretTemplate:
+    labels:
+      cnpg.io/reload: ""
+  commonName: folklore-postgres-rw
+  usages:
+    - server auth
+  dnsNames:
+    {{- range $service := list "folklore-postgres-rw" "folklore-postgres-ro" "folklore-postgres-r" }}
+    - {{ $service }}
+    - {{ $service }}.{{ $.Release.Namespace }}
+    - {{ $service }}.{{ $.Release.Namespace }}.svc
+    - {{ $service }}.{{ $.Release.Namespace }}.svc.cluster.local
+    {{- end }}
+  issuerRef:
+    name: folklore-postgres
