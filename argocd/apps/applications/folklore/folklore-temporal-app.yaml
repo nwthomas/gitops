@@ -21,11 +21,15 @@ spec:
               node-type: worker
               kubernetes.io/arch: arm64
           ui:
+            env:
+              # The route is plain HTTP, where browsers drop the secure cookie that the UI's buttons need
+              TEMPORAL_CSRF_COOKIE_INSECURE: "true"
             nodeSelector:
               node-type: worker
               kubernetes.io/arch: arm64
-    # Only supplies the value file above
+    # Supplies the value file above and the UI's route
     - repoURL: https://github.com/nwthomas/gitops.git
+      path: helm/folklore-temporal
       targetRevision: main
       ref: gitops
   destination:

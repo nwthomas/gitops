@@ -908,7 +908,9 @@ If the original cluster is gone, a new one won't save backups into a folder that
 
 #### Moving From Supabase
 
-Don't seal `folklore`, `sandbox-host`, or `temporal` again before step 3. The copy reads the Supabase settings from the cluster's current `folklore-worker` secret.
+Don't seal `folklore` or `sandbox-host` again before step 3. The copy reads the Supabase settings from the cluster's current `folklore-worker` secret.
+
+Temporal can start before the move, since it brings no data along. Keep `folklore-worker` at 0 replicas until step 4, and don't sync `folklore-app`, which would start it again. Otherwise it would run Supabase's work on the new Temporal. The UI is at `http://temporal.nathanthomas.internal`, and has no login.
 
 1. Stop everything that writes to Supabase: any web app, worker, and Temporal server running on your computer, the sandbox host's `folklore-host` service, and the apps in the cluster:
 
