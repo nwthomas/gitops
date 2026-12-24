@@ -693,7 +693,7 @@ kubectl -n longhorn-system patch daemonset longhorn-manager \
 
 This repo has a variety of services and architecture patterns. Initially on the Kube cluster, we'll want to bootstrap a ArgoCD installation which will then point to this repo and allow Argo to start deploying itself as well as other services. This repo has an app-of-apps architecture pattern for deployments.
 
-First, create a namespace for ArgoCD (we'll later set up Terraform to handle this for us, but we're bootstrapping at the moment):
+First, create a namespace for ArgoCD:
 
 ```bash
 # Create the namespace
@@ -847,8 +847,6 @@ kubectl apply -f master.key
 # Delete the old pod so that it will restart and read the new key
 kubectl delete pod -n kube-system -l name=sealed-secrets-controller
 ```
-
-TODO: Describe setting up Terraform-based applying of secrets from files in the repo (will use Atlantis)
 
 ### Folklore's Secrets
 
