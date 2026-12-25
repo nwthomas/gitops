@@ -1,0 +1,69 @@
+# Reports the GPU's temperature, power, load and memory. It asks for no nvidia.com/gpu, so vLLM keeps the only GPU.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dcgm-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: dcgm-exporter
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dcgm-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dcgm-exporter
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      runtimeClassName: nvidia
+      nodeSelector:
+        gpu: "true"
+      containers:
+        - name: dcgm-exporter
+          image: nvcr.io/nvidia/k8s/dcgm-exporter:4.8.0-4.10.0-distroless
+          env:
+            # Lets the NVIDIA runtime show this pod the GPU without reserving it
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: utility
+            # The image asks to watch split-up GPUs, which only a privileged container may do. This GPU isn't split.
+            - name: NVIDIA_MIG_MONITOR_DEVICES
+              value: ""
+          ports:
+            - name: metrics
+              containerPort: 9400
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: dcgm-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: dcgm-exporter
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dcgm-exporter
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+      relabelings:
+        # Names the machine rather than the pod's address, which changes on every restart
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: instance

@@ -1,0 +1,19 @@
+# The server's own numbers, such as requests, errors and task queue delays
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: temporal
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: temporal
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - applications
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s

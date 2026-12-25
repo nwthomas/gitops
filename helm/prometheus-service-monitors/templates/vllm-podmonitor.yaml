@@ -1,0 +1,19 @@
+# Tokens, queue and cache numbers for the local model
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: vllm
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: vllm
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - applications
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm
+  podMetricsEndpoints:
+    - port: http
+      interval: 30s

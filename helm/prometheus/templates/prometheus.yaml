@@ -39,6 +39,8 @@ spec:
           - {{ . }}
       {{- end }}
     {{- end }}
+  # Every PodMonitor in this namespace, all from helm/prometheus-service-monitors
+  podMonitorSelector: {}
   storage:
     volumeClaimTemplate:
       spec:

@@ -22,7 +22,7 @@ spec:
       labels:
         app: grafana
       annotations:
-        # Restarts Grafana when its data sources change
+        # Restarts Grafana when its data sources change. It picks up changed dashboards by itself.
         checksum/datasources: {{ toYaml .Values.datasources | sha256sum }}
     spec:
       containers:
@@ -50,6 +50,12 @@ spec:
             - mountPath: /etc/grafana/provisioning/datasources
               name: datasources
               readOnly: true
+            - mountPath: /etc/grafana/provisioning/dashboards
+              name: dashboard-folders
+              readOnly: true
+            - mountPath: /etc/grafana/dashboards
+              name: dashboards
+              readOnly: true
       nodeSelector:
         {{- toYaml .Values.nodeSelector | nindent 8 }}
       securityContext:
@@ -64,3 +70,16 @@ spec:
         - name: datasources
           configMap:
             name: grafana-datasources
+        - name: dashboard-folders
+          configMap:
+            name: grafana-dashboard-folders
+        - name: dashboards
+          projected:
+            sources:
+              {{- range $path, $_ := .Files.Glob "dashboards/*/*.json" }}
+              - configMap:
+                  name: grafana-dashboard-{{ base $path | trimSuffix ".json" }}
+                  items:
+                    - key: dashboard.json
+                      path: {{ trimPrefix "dashboards/" $path }}
+              {{- end }}

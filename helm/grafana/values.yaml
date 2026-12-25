@@ -29,6 +29,9 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+    jsonData:
+      # The slowest rate that Prometheus collects at, so graphs never look at too short a time and show nothing
+      timeInterval: 60s
   - name: loki
     uid: bg86bzvlih69sc
     type: loki

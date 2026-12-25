@@ -1,0 +1,241 @@
+# Counts and times from Folklore's tables, which Postgres's own metrics page publishes as `cnpg_folklore_*`.
+# Grafana's Folklore dashboard reads them from Prometheus, so it needs no database login.
+#
+# Only add counts, times and fixed names here. Never titles, messages, repositories or anything about a person.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: folklore-postgres-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    # Applies a changed query without a restart
+    cnpg.io/reload: ""
+data:
+  queries.yaml: |
+    folklore_sessions:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT status::text AS status, count(*) AS count
+        FROM agent_sessions
+        WHERE deleted_at IS NULL
+        GROUP BY 1
+      metrics:
+        - status: { usage: LABEL, description: "Session status" }
+        - count: { usage: GAUGE, description: "Agent sessions that exist now" }
+
+    folklore_turns:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT period.name AS period,
+               turn.status AS status,
+               count(*) AS count,
+               sum(turn.model_calls) AS model_calls,
+               sum(turn.input_tokens) AS input_tokens,
+               sum(turn.cached_input_tokens) AS cached_input_tokens,
+               sum(turn.output_tokens) AS output_tokens,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY turn.seconds) AS median_seconds,
+               percentile_cont(0.95) WITHIN GROUP (ORDER BY turn.seconds) AS slowest_seconds
+        FROM (VALUES ('1h', interval '1 hour'), ('24h', interval '24 hours')) AS period (name, length)
+        JOIN (
+          SELECT status, model_calls, input_tokens, cached_input_tokens, output_tokens, started_at,
+                 extract(epoch FROM completed_at - started_at) - paused_ms / 1000.0 AS seconds
+          FROM agent_turns
+        ) AS turn ON turn.started_at > now() - period.length
+        GROUP BY 1, 2
+      metrics:
+        - period: { usage: LABEL, description: "How far back this counts" }
+        - status: { usage: LABEL, description: "Turn status" }
+        - count: { usage: GAUGE, description: "Turns started in the period" }
+        - model_calls: { usage: GAUGE, description: "Model calls those turns made" }
+        - input_tokens: { usage: GAUGE, description: "Tokens those turns sent to the model" }
+        - cached_input_tokens: { usage: GAUGE, description: "Sent tokens the model had cached" }
+        - output_tokens: { usage: GAUGE, description: "Tokens the model wrote" }
+        - median_seconds: { usage: GAUGE, description: "Median working time, without pauses" }
+        - slowest_seconds: { usage: GAUGE, description: "95th percentile working time, without pauses" }
+
+    folklore_tool_calls:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT name, status, count(*) AS count
+        FROM agent_tool_calls
+        WHERE created_at > now() - interval '24 hours'
+        GROUP BY 1, 2
+      metrics:
+        - name: { usage: LABEL, description: "Tool name" }
+        - status: { usage: LABEL, description: "Tool call status" }
+        - count: { usage: GAUGE, description: "Tool calls in the last 24 hours" }
+
+    folklore_builds:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT status::text AS status,
+               count(*) AS count,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - started_at)) AS median_seconds
+        FROM environment_builds
+        WHERE created_at > now() - interval '24 hours'
+        GROUP BY 1
+      metrics:
+        - status: { usage: LABEL, description: "Build status" }
+        - count: { usage: GAUGE, description: "Environment builds requested in the last 24 hours" }
+        - median_seconds: { usage: GAUGE, description: "Median time from start to finish" }
+
+    folklore_sandboxes:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT host_id AS host,
+               purpose,
+               status::text AS status,
+               count(*) AS count,
+               sum(memory_mib) * 1048576.0 AS memory_bytes,
+               sum(vcpus) AS vcpus
+        FROM sandboxes
+        WHERE stopped_at IS NULL AND status IN ('starting', 'running')
+        GROUP BY 1, 2, 3
+      metrics:
+        - host: { usage: LABEL, description: "Machine it runs on" }
+        - purpose: { usage: LABEL, description: "What it's for: build, validation or agent" }
+        - status: { usage: LABEL, description: "Sandbox status" }
+        - count: { usage: GAUGE, description: "Sandboxes that are up now" }
+        - memory_bytes: { usage: GAUGE, description: "Memory given to those sandboxes" }
+        - vcpus: { usage: GAUGE, description: "CPUs given to those sandboxes" }
+
+    folklore_sandbox_starts:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT purpose,
+               count(*) AS count,
+               count(*) FILTER (WHERE status = 'failed') AS failed
+        FROM sandboxes
+        WHERE created_at > now() - interval '24 hours'
+        GROUP BY 1
+      metrics:
+        - purpose: { usage: LABEL, description: "What it's for: build, validation or agent" }
+        - count: { usage: GAUGE, description: "Sandboxes requested in the last 24 hours" }
+        - failed: { usage: GAUGE, description: "How many of them failed" }
+
+    folklore_sandbox_host:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT id AS host,
+               capacity,
+               memory_mib * 1048576.0 AS memory_bytes,
+               extract(epoch FROM heartbeat_at) AS heartbeat_timestamp
+        FROM sandbox_hosts
+      metrics:
+        - host: { usage: LABEL, description: "Machine that runs sandboxes" }
+        - capacity: { usage: GAUGE, description: "Most sandboxes it runs at once" }
+        - memory_bytes: { usage: GAUGE, description: "Memory it may give to sandboxes" }
+        - heartbeat_timestamp: { usage: GAUGE, description: "When it last checked in" }
+
+    folklore_webhooks:
+      primary: true
+      target_databases: [folklore]
+      query: |
+        SELECT event, count(*) AS count, extract(epoch FROM max(received_at)) AS last_received_timestamp
+        FROM webhook_deliveries
+        WHERE received_at > now() - interval '24 hours'
+        GROUP BY 1
+      metrics:
+        - event: { usage: LABEL, description: "GitHub event name" }
+        - count: { usage: GAUGE, description: "Webhooks saved in the last 24 hours" }
+        - last_received_timestamp: { usage: GAUGE, description: "When the latest one arrived" }
+---
+# Lets Postgres's metrics login read the columns that the queries above use, and nothing else.
+# Folklore's own login owns the tables, so this needs no other password.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: folklore-postgres-metrics-access
+  namespace: {{ .Release.Namespace }}
+data:
+  grant.sql: |
+    \set ON_ERROR_STOP on
+    SELECT to_regclass('sandbox_hosts') IS NOT NULL AS has_tables \gset
+    \if :has_tables
+      BEGIN;
+      GRANT SELECT (status, deleted_at) ON agent_sessions TO cnpg_metrics_exporter;
+      GRANT SELECT (status, model_calls, input_tokens, cached_input_tokens, output_tokens, started_at, paused_ms,
+        completed_at) ON agent_turns TO cnpg_metrics_exporter;
+      GRANT SELECT (name, status, created_at) ON agent_tool_calls TO cnpg_metrics_exporter;
+      GRANT SELECT (status, created_at, started_at, completed_at) ON environment_builds TO cnpg_metrics_exporter;
+      GRANT SELECT (host_id, purpose, status, memory_mib, vcpus, created_at, stopped_at)
+        ON sandboxes TO cnpg_metrics_exporter;
+      GRANT SELECT (id, capacity, memory_mib, heartbeat_at) ON sandbox_hosts TO cnpg_metrics_exporter;
+      GRANT SELECT (event, received_at) ON webhook_deliveries TO cnpg_metrics_exporter;
+      COMMIT;
+    \else
+      \echo Folklore has no tables yet. Sync this app again after Folklore first migrates.
+    \endif
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: folklore-postgres-metrics-access
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: folklore-postgres-metrics-access
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grant
+          image: {{ .Values.image }}
+          command: [psql, --no-psqlrc, --file=/sql/grant.sql]
+          env:
+            - name: PGHOST
+              value: folklore-postgres-rw
+            - name: PGDATABASE
+              value: folklore
+            - name: PGSSLMODE
+              value: require
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: folklore-postgres-folklore-role
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: folklore-postgres-folklore-role
+                  key: password
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: sql
+              mountPath: /sql
+              readOnly: true
+      volumes:
+        - name: sql
+          configMap:
+            name: folklore-postgres-metrics-access
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}

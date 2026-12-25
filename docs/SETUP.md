@@ -1055,32 +1055,22 @@ The default username/password for Grafana is `admin` and `admin`, but you should
 
 The Prometheus and Loki data sources are already set up, from `datasources` in `helm/grafana/values.yaml`. To add or change one, edit that list and sync the Grafana app.
 
-From here, you should be good to add dashboards. You can do this by going to this location:
+Dashboards are files too, in `helm/grafana/dashboards`:
 
-![New Dashboard](./assets/new-dashboard.png)
+- `custom` has the ones made for this cluster, which Grafana shows in the `Home cluster` folder. Start with `Cluster overview`.
+- `community` has ones made by other people. Its [README](../helm/grafana/dashboards/community/README.md) lists where each came from and what was changed.
 
-You can then choose to import a pre-built dashboard (although you can definitely build your own later if you want):
+They're read-only in Grafana. To change one:
 
-![New Dashboard Import](./assets/new-dashboard-import-button.png)
+1. Open it in Grafana, choose to save a copy, and edit the copy.
+2. Export the copy as JSON and put it over the file in this repo. Keep the file's `uid`, and set `id` to `null`.
+3. Commit it and sync the Grafana app. The dashboard changes a minute or two later, without a restart.
 
-From here, use numbers from the Prometheus website to import pre-built websites:
+To add one, put its JSON file in either folder with a `uid` that no other dashboard uses. File names must differ across both folders. You can search through community dashboards [on the Grafana website here](https://grafana.com/grafana/dashboards/).
 
-![New Dashboard Import Number](./assets/new-dashboard-number.png)
+Prometheus only collects from the places listed in `helm/prometheus-service-monitors`, so a dashboard for something new also needs a file there.
 
-I like these pre-built dashboards:
-
-```bash
-6417 - Kubernetes Cluster (Prometheus)
-7249 - Kubernetes Cluster
-8171 - Kubernetes Nodes
-13032 - Longhorn
-```
-
-You can search through all the community premade dashboards [on the Prometheus website here](https://grafana.com/grafana/dashboards/).
-
-Once you enter the number and click "Load", finalize with this screen:
-
-![New Dashboard Import Finalize](./assets/new-dashboard-finalize.png)
+The Folklore dashboard's numbers come from the queries in `helm/folklore-postgres/templates/metrics.yaml`, which Postgres runs and Prometheus collects. On a new cluster, sync the `folklore-postgres` app once more after Folklore first migrates, so those queries can read its tables.
 
 Great job! Let's move on to metrics!
 

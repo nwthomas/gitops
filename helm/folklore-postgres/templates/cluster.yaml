@@ -47,6 +47,14 @@ spec:
       parameters:
         barmanObjectName: folklore-postgres-backups
 
+  monitoring:
+    customQueriesConfigMap:
+      # CloudNativePG adds its own queries to this list, so Argo CD would see a difference if they weren't here
+      - name: cnpg-default-monitoring
+        key: queries
+      - name: folklore-postgres-metrics
+        key: queries.yaml
+
   storage:
     storageClass: longhorn-postgres
     size: {{ .Values.storage.size }}
