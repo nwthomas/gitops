@@ -19,7 +19,7 @@ If you want to implement this for yourself, please follow the [setup document](.
 - Longhorn: Distributed on-prem file storage with multiple storage classes
 - Metal LB: An on-prem native software load balancer, which gives Traefik its fixed IP
 - Traefik: Routes `<app>.nathanthomas.internal` names to apps, reachable from anywhere over Tailscale
-- Cloudflare Tunnel: Lets chosen paths of an app be reached from the internet, such as Folklore's GitHub webhooks
+- Cloudflare Tunnel: Lets chosen paths of an app be reached from the internet, such as Folklore's GitHub webhooks and desktop streams
 - Logging: Loki for storage, with Alloy collecting logs from every node
 - Monitoring: Prometheus Operator with Grafana using storage PVC through Longhorn
 - vLLM: Runtime for AI models on a GPU node

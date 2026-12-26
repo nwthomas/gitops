@@ -19,6 +19,8 @@ spec:
           web:
             env:
               FOLKLORE_PUBLIC_ORIGIN: http://folklore.nathanthomas.internal
+              # Set this last, once the desktop gateway below answers at its public name:
+              # FOLKLORE_DESKTOP_GATEWAY_URL: wss://desktop.<domain>
             nodeSelector:
               node-type: worker
               kubernetes.io/arch: arm64
@@ -27,6 +29,14 @@ spec:
               LOCAL_MODEL_BASE_URL: http://vllm-app:8000/v1
             mirrors:
               storageClassName: longhorn
+            nodeSelector:
+              node-type: worker
+              kubernetes.io/arch: arm64
+          # The public address for desktop streams. docs/SETUP.md says how to get the key and turn it on.
+          desktopGateway:
+            enabled: false
+            # A public key, so it isn't sealed
+            ticketKeys: ""
             nodeSelector:
               node-type: worker
               kubernetes.io/arch: arm64

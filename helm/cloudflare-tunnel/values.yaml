@@ -8,6 +8,8 @@ replicas: 2
 apps:
   - name: folklore-web
     port: 3000
+  - name: folklore-desktop-gateway
+    port: 12901
 
 resources:
   requests:

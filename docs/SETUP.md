@@ -531,6 +531,41 @@ The domain's DNS has to be on Cloudflare. Then:
 
 The tunnel can only reach the apps under `apps` in `helm/cloudflare-tunnel/values.yaml`, so add any new one there too.
 
+### Folklore's Desktops over HTTPS
+
+An HTTPS page can't open a desktop at the sandbox host's plain `ws://` address, because browsers block it. The desktop gateway in Folklore's chart gives desktops a public address instead, so the sandbox host stays off the internet. It only passes on streams that Folklore has signed a ticket for, and holds no secrets.
+
+The [tunnel](#public-access-with-a-cloudflare-tunnel) has to be working first. Then:
+
+1. Merge Folklore's image pull requests, including the gateway's first one. Sync `folklore-app` and `folklore-sandbox-host-app` together, since desktops don't work while only one has the new version.
+2. Print the key the gateway checks tickets with. It's a public key, so it can go in this repo:
+
+   ```bash
+   kubectl exec -n applications deploy/folklore-worker -- node apps/cli/printDesktopKey.ts
+   ```
+
+3. In `argocd/apps/applications/folklore/folklore-app.yaml`, set `desktopGateway.enabled` to `true` and `desktopGateway.ticketKeys` to that key. Commit and push, then sync `applications-app`, `folklore-app`, and `cloudflare-tunnel-app`.
+4. Add a public hostname to the tunnel, without a path:
+   - Hostname: `desktop.<domain>`. Cloudflare's free certificate doesn't cover deeper names, such as `desktop.folklore.<domain>`.
+   - Service: `http://folklore-desktop-gateway:80`
+5. Check that the gateway answers with `200`:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' https://desktop.<domain>/health
+   ```
+
+6. In `folklore-app.yaml`, uncomment `FOLKLORE_DESKTOP_GATEWAY_URL` and put the name in it. Commit and push, then sync `applications-app` and `folklore-app`. Every desktop now opens through the gateway, including on the `.internal` name.
+
+If `FOLKLORE_SECRETS_KEY` ever changes, print the key again and update `ticketKeys`. Until then, the gateway refuses every desktop.
+
+Don't add the sandbox host or its app previews to the tunnel. Previews have no login.
+
+To open Folklore itself to the public too:
+
+1. Add a public hostname for it, without a path. Its service is `http://folklore-web:80`.
+2. Set `FOLKLORE_PUBLIC_ORIGIN` in `folklore-app.yaml` to that name, starting with `https://`, since emailed links use it.
+3. In the GitHub App, add the callback URL `https://<name>/api/v1/auth/github/callback`, and set the Setup URL to `https://<name>/api/v1/installations/setup`.
+
 ## Storage
 
 Next, we're going to boostrap Longhorn for our file storage. This will enable us to use the NVMe drives on our Pis. We'll later move to using ArgoCD and Helm charts as the source of truth for these, but that will come later.
