@@ -16,14 +16,17 @@ vllm:
   # beanscrack NVFP4 quant: NVFP4 experts + FP8 attention, tested on vLLM/SM120.
   # The ~20 GB FP8 n-gram table lives in pinned host RAM (vLLM default), leaving ~25 GB on the GPU.
   # KV cache dtype comes from the checkpoint's hf_quant_config.json.
+  # Hybrid attention (10/40 full-attn layers, FP8 KV ~12 KiB/token) leaves ~3-4 GB for KV
+  # after ~25 GB of GPU weights: 262144 fits; confirm via "GPU KV cache size" in startup logs.
+  # Dedicated GPU node, so 0.95 util; higher risks the free-memory check and runtime OOM.
   args:
     - >-
       vllm serve beanscrack/Qwen4-35B-A3B-NVFP4
       --served-model-name qwen4-35b-a3b
       --trust-remote-code
       --tensor-parallel-size 1
-      --max-model-len 131072
-      --gpu-memory-utilization 0.92
+      --max-model-len 262144
+      --gpu-memory-utilization 0.95
       --enforce-eager
       --enable-prefix-caching
       --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
