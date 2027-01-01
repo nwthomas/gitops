@@ -30,6 +30,9 @@ spec:
             nodeSelector:
               node-type: worker
               kubernetes.io/arch: arm64
+          valkey:
+            nodeSelector:
+              node-type: worker
     # Supplies the value file above and the web app's route
     - repoURL: https://github.com/nwthomas/gitops.git
       path: helm/folklore
