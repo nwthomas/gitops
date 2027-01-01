@@ -102,12 +102,23 @@ spec:
             {{- with .Values.volumeMounts }}
               {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- if .Values.startupProbe.enabled }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.startupProbe.path }}
+              port: http
+            periodSeconds: {{ .Values.startupProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.startupProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.startupProbe.failureThreshold }}
+          {{- end }}
           {{- if .Values.livenessProbe.enabled }}
           livenessProbe:
             httpGet:
               path: {{ .Values.livenessProbe.path }}
               port: http
+            {{- if .Values.livenessProbe.initialDelaySeconds }}
             initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            {{- end }}
             periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
             {{- if .Values.livenessProbe.timeoutSeconds }}
             timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
@@ -124,7 +135,9 @@ spec:
             httpGet:
               path: {{ .Values.readinessProbe.path }}
               port: http
+            {{- if .Values.readinessProbe.initialDelaySeconds }}
             initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            {{- end }}
             periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
             {{- if .Values.readinessProbe.timeoutSeconds }}
             timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}

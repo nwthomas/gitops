@@ -94,11 +94,19 @@ resources:
     memory: "96G"
     cpu: "12"
 
+# Liveness and readiness checks only begin once this passes, so they need no initial delay.
+startupProbe:
+  enabled: true
+  path: /health
+  periodSeconds: 5
+  timeoutSeconds: 5
+  # 360 x 5s = 30 min, since a first start downloads ~46 GB before serving
+  failureThreshold: 360
+
 livenessProbe:
   enabled: true
   path: /health
-  # First start downloads ~46 GB and JIT-compiles FlashInfer kernels (10+ min)
-  initialDelaySeconds: 1800
+  initialDelaySeconds: 0
   periodSeconds: 10
   timeoutSeconds: 10
   failureThreshold: 3
@@ -107,7 +115,7 @@ livenessProbe:
 readinessProbe:
   enabled: true
   path: /health
-  initialDelaySeconds: 600
+  initialDelaySeconds: 0
   periodSeconds: 5
   timeoutSeconds: 5
   failureThreshold: 24
@@ -121,7 +129,21 @@ autoscaling:
 
 volumes: []
 
-volumeMounts: []
+# Keep compiled GPU kernels and autotune results on the Longhorn cache volume.
+# Otherwise every new container rebuilds them (~1 min of startup).
+volumeMounts:
+  - name: cache-volume
+    mountPath: /root/.cache/flashinfer
+    subPath: compile-cache/flashinfer
+  - name: cache-volume
+    mountPath: /root/.cache/vllm
+    subPath: compile-cache/vllm
+  - name: cache-volume
+    mountPath: /root/.triton
+    subPath: compile-cache/triton
+  - name: cache-volume
+    mountPath: /root/.nv
+    subPath: compile-cache/nv
 
 extraArgs: []
 
