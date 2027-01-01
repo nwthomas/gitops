@@ -2,37 +2,82 @@ replicaCount: 1
 
 image:
   repository: vllm/vllm-openai
-  # Qwen4 day-0 image; no tagged vLLM release (latest v0.34.0, 16 Nov) includes Qwen4 yet.
-  tag: "qwen4"
-  pullPolicy: Always
+  # Nightly from 31 Dec 2026, pinned by digest. Muse Glimmer 1.5 merged after v0.36.0 was cut,
+  # so move to a release tag once one includes it (v0.36.0 already has Qwen4).
+  tag: "nightly-c314ea5e6cf09bdc389a86412c08f918126a1fa3@sha256:4d78546766722235b0869b5e0132bd6e9a8dc5f2ee4469e7af2857a392fa5b20"
+  pullPolicy: IfNotPresent
+
+# llama-swap listens on vllm.port and runs one vLLM process at a time. A request for the other
+# model waits while the current one finishes, stops, and the new one loads (about 1 min).
+llamaSwap:
+  version: "288"
+  # SHA-256 of llama-swap_<version>_linux_amd64.tar.gz, from the release's checksums file
+  sha256: "47a18a16de6b7dec4b7d53c9918a45af0f77c8382abe1752e92932817d998518"
+  # Rendered as llama-swap's config.yaml. Model keys are the names clients send as "model".
+  config:
+    # 30 min, since a model's first start downloads its weights
+    healthCheckTimeout: 1800
+    # Time for vLLM to free the GPU before it is killed
+    unloadTimeout: 60
+    # Keep vLLM's own logs in the pod logs
+    logToStdout: "proxy,upstream"
+    # The web UI has no login, so don't keep prompts and responses for it
+    captureBuffer: 0
+    hooks:
+      on_startup:
+        preload:
+          - qwen4-35b-a3b
+    models:
+      # beanscrack NVFP4 quant: NVFP4 experts + FP8 attention, tested on vLLM/SM120.
+      # The ~20 GB FP8 n-gram table lives in pinned host RAM (vLLM default), leaving ~25 GB on the GPU.
+      # KV cache dtype comes from the checkpoint's hf_quant_config.json.
+      # Rolled back from 262144 @ 0.95: the pod crash-looped at startup, most likely the KV
+      # pool coming in under 262144 tokens. To raise max-model-len, first read the
+      # "GPU KV cache size: N tokens" line in the vLLM startup logs and stay under N.
+      qwen4-35b-a3b:
+        name: Qwen4 35B A3B
+        proxy: http://127.0.0.1:8001
+        # vLLM queues requests itself; llama-swap's default of 10 would return 429s
+        concurrencyLimit: 256
+        cmd: >-
+          vllm serve beanscrack/Qwen4-35B-A3B-NVFP4
+          --port 8001
+          --served-model-name qwen4-35b-a3b
+          --trust-remote-code
+          --tensor-parallel-size 1
+          --max-model-len 131072
+          --gpu-memory-utilization 0.92
+          --enforce-eager
+          --enable-prefix-caching
+          --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
+          --reasoning-parser qwen4
+          --enable-auto-tool-choice
+          --tool-call-parser qwen4
+      # Flags follow vLLM's RTX 5090 recipe for the NVFP4 checkpoint and its DFlash2 drafter.
+      # max-model-len auto picks the largest context that fits; the startup logs show the value.
+      muse-glimmer-1.5-30b:
+        name: Muse Glimmer 1.5 30B
+        proxy: http://127.0.0.1:8001
+        concurrencyLimit: 256
+        cmd: >-
+          vllm serve meta-models/Muse-Glimmer-1.5-30B-NVFP4
+          --port 8001
+          --served-model-name muse-glimmer-1.5-30b
+          --max-model-len auto
+          --max-num-seqs 8
+          --limit-mm-per-prompt '{"video":0}'
+          --speculative-config '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","num_speculative_tokens":15}'
+          --reasoning-parser muse_glimmer
+          --enable-auto-tool-choice
+          --tool-call-parser muse_glimmer
 
 vllm:
   port: 8000
+  # Where the running vLLM process listens; Prometheus scrapes it directly. Matches the
+  # --port and proxy values above.
+  metricsPort: 8001
   cacheMountPath: /root/.cache/huggingface
   shmSizeLimit: "16Gi"
-  command:
-    - /bin/sh
-    - -c
-  # beanscrack NVFP4 quant: NVFP4 experts + FP8 attention, tested on vLLM/SM120.
-  # The ~20 GB FP8 n-gram table lives in pinned host RAM (vLLM default), leaving ~25 GB on the GPU.
-  # KV cache dtype comes from the checkpoint's hf_quant_config.json.
-  # Rolled back from 262144 @ 0.95: the pod crash-looped at startup, most likely the KV
-  # pool coming in under 262144 tokens. To raise max-model-len, first read the
-  # "GPU KV cache size: N tokens" line in the vLLM startup logs and stay under N.
-  args:
-    - >-
-      vllm serve beanscrack/Qwen4-35B-A3B-NVFP4
-      --served-model-name qwen4-35b-a3b
-      --trust-remote-code
-      --tensor-parallel-size 1
-      --max-model-len 131072
-      --gpu-memory-utilization 0.92
-      --enforce-eager
-      --enable-prefix-caching
-      --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
-      --reasoning-parser qwen4
-      --enable-auto-tool-choice
-      --tool-call-parser qwen4
   gpu:
     enabled: true
     type: "nvidia"
@@ -94,14 +139,14 @@ resources:
     memory: "96G"
     cpu: "12"
 
+# The probes check llama-swap, which is up within seconds; it health-checks vLLM itself.
 # Liveness and readiness checks only begin once this passes, so they need no initial delay.
 startupProbe:
   enabled: true
   path: /health
   periodSeconds: 5
   timeoutSeconds: 5
-  # 360 x 5s = 30 min, since a first start downloads ~46 GB before serving
-  failureThreshold: 360
+  failureThreshold: 24
 
 livenessProbe:
   enabled: true

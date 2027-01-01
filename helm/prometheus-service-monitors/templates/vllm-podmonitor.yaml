@@ -15,5 +15,6 @@ spec:
     matchLabels:
       app.kubernetes.io/name: vllm
   podMetricsEndpoints:
-    - port: http
+    # vLLM's own port; "http" is llama-swap, whose /metrics has no vllm: series
+    - port: metrics
       interval: 30s
