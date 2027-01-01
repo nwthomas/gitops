@@ -22,7 +22,7 @@ If you want to implement this for yourself, please follow the [setup document](.
 - Cloudflare Tunnel: Lets chosen paths of an app be reached from the internet, such as Folklore's GitHub webhooks
 - Logging: Loki for storage, with Alloy collecting logs from every node
 - Monitoring: Prometheus Operator with Grafana using storage PVC through Longhorn
-- vLLM: Runtime for AI models on a GPU node
+- vLLM: Runtime for AI models on a GPU node behind a gateway that holds new requests during a deploy while running replies finish
 - Dashboard UI for:
   - Argo CD: Controlling deployments and rollbacks
   - Grafana: Building dashboards against Prometheus data

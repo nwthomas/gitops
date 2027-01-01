@@ -47,6 +47,8 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      # Service variables are named VLLM_*, which vLLM warns about as unknown settings
+      enableServiceLinks: false
       serviceAccountName: {{ include "vllm.serviceAccountName" . }}
       {{- if .Values.priorityClassName }}
       priorityClassName: {{ .Values.priorityClassName | quote }}

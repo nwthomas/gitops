@@ -19,6 +19,8 @@ data:
       mode http
       log global
       option httplog
+      # Skip connections that close without sending anything
+      option dontlognull
       timeout connect 5s
       # Longer than Traefik keeps idle connections (90s), so it never reuses a closed one
       timeout http-keep-alive 2m
