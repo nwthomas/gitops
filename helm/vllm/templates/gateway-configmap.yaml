@@ -1,0 +1,49 @@
+# Sits in front of llama-swap and holds new requests while its pod is being replaced.
+# The early sync waves have it running before the main Service starts pointing at it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vllm.fullname" . }}-gateway
+  namespace: {{ include "vllm.namespace" . }}
+  labels:
+    {{- include "vllm.gatewayLabels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  haproxy.cfg: |
+    global
+      log stdout format raw local0
+      maxconn {{ .Values.gateway.maxConnections }}
+
+    defaults
+      mode http
+      log global
+      option httplog
+      timeout connect 5s
+      # Longer than Traefik keeps idle connections (90s), so it never reuses a closed one
+      timeout http-keep-alive 2m
+      # Replies send nothing while a model loads, or until the end when they aren't streamed
+      timeout client {{ .Values.gateway.replyTimeout }}
+      timeout server {{ .Values.gateway.replyTimeout }}
+      timeout tunnel {{ .Values.gateway.replyTimeout }}
+
+    frontend http
+      bind :{{ .Values.vllm.port }}
+      default_backend llama-swap
+
+    frontend health
+      bind :8404
+      option dontlog-normal
+      monitor-uri /healthz
+
+    backend llama-swap
+      # A refused connection is retried every second. The request hasn't been sent yet, so it
+      # can't run twice.
+      retries {{ .Values.gateway.holdSeconds }}
+      retry-on conn-failure
+      # Forget held requests whose caller has gone
+      option abortonclose
+      # One connection per request, which the vLLM pod's drain counts on
+      option http-server-close
+      # No "check" here: it would answer 503 while the pod is down instead of holding
+      server llama-swap {{ include "vllm.fullname" . }}-backend:{{ .Values.service.port }}

@@ -15,6 +15,8 @@ spec:
   {{- if or .Values.updateStrategy.type .Values.updateStrategy.rollingUpdate }}
   strategy: {{ .Values.updateStrategy | toYaml | nindent 4 }}
   {{- end }}
+  # Draining counts as part of the rollout, so leave room for it before calling it stuck
+  progressDeadlineSeconds: {{ add .Values.drain.timeoutSeconds 900 }}
   selector:
     matchLabels:
       {{- include "vllm.selectorLabels" . | nindent 6 }}
@@ -49,9 +51,8 @@ spec:
       {{- if .Values.priorityClassName }}
       priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
-      {{- if .Values.terminationGracePeriodSeconds }}
-      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
-      {{- end }}
+      # The extra minute is for llama-swap and vLLM to shut down after the drain
+      terminationGracePeriodSeconds: {{ add .Values.drain.timeoutSeconds 60 }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- if .Values.runtimeClassName }}
@@ -161,6 +162,8 @@ spec:
             {{- if .Values.livenessProbe.timeoutSeconds }}
             timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
             {{- end }}
+            # A hung pod is restarted without waiting for the full drain
+            terminationGracePeriodSeconds: 60
             {{- if .Values.livenessProbe.successThreshold }}
             successThreshold: {{ .Values.livenessProbe.successThreshold }}
             {{- end }}
@@ -170,9 +173,11 @@ spec:
           {{- end }}
           {{- if .Values.readinessProbe.enabled }}
           readinessProbe:
-            httpGet:
-              path: {{ .Values.readinessProbe.path }}
-              port: http
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - test ! -e /tmp/draining && curl -fsS -m 4 -o /dev/null http://127.0.0.1:{{ .Values.vllm.port }}{{ .Values.readinessProbe.path }}
             {{- if .Values.readinessProbe.initialDelaySeconds }}
             initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
             {{- end }}
@@ -187,10 +192,32 @@ spec:
             failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
             {{- end }}
           {{- end }}
-          {{- with .Values.lifecycle }}
           lifecycle:
+            {{- with omit .Values.lifecycle "preStop" }}
             {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- end }}
+            # llama-swap gives running replies only 30 seconds once it is told to stop, so wait for
+            # them here first. Failing readiness makes the gateway hold new requests.
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    touch /tmp/draining
+                    end=$(( $(date +%s) + {{ .Values.drain.timeoutSeconds }} ))
+                    # Time for the failed readiness check to reach every node
+                    sleep {{ .Values.drain.settleSeconds }}
+                    # Each request is one established (01) connection to llama-swap's port
+                    port=$(printf ':%04X' {{ .Values.vllm.port }})
+                    idle=0
+                    while [ "$idle" -lt 3 ] && [ "$(date +%s)" -lt "$end" ]; do
+                      if grep -qsE "^ *[0-9]+: [0-9A-F]+$port [0-9A-F]+:[0-9A-F]+ 01 " /proc/net/tcp /proc/net/tcp6
+                      then idle=0
+                      else idle=$((idle + 1))
+                      fi
+                      sleep 1
+                    done
       volumes:
         {{- if .Values.persistentVolume.enabled }}
         - name: cache-volume

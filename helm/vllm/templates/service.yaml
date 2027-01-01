@@ -22,5 +22,6 @@ spec:
       {{- if contains "NodePort" .Values.service.type }}
       nodePort: {{ .Values.service.nodePort }}
       {{- end }}
+  # Callers reach the gateway, which passes requests on to the -backend Service
   selector:
-    {{- include "vllm.selectorLabels" . | nindent 4 }}
+    {{- include "vllm.gatewaySelectorLabels" . | nindent 4 }}

@@ -41,6 +41,18 @@ app.kubernetes.io/name: {{ include "vllm.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{/* A name of its own, so the vLLM Service and PodMonitor don't pick up the gateway's pods */}}
+{{- define "vllm.gatewaySelectorLabels" -}}
+app.kubernetes.io/name: {{ include "vllm.name" . }}-gateway
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "vllm.gatewayLabels" -}}
+helm.sh/chart: {{ include "vllm.chart" . }}
+{{ include "vllm.gatewaySelectorLabels" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
 {{- define "vllm.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- default (include "vllm.fullname" .) .Values.serviceAccount.name }}

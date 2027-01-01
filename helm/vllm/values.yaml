@@ -71,6 +71,37 @@ llamaSwap:
           --enable-auto-tool-choice
           --tool-call-parser muse_glimmer
 
+# HAProxy in front of llama-swap. It takes the chart's main Service, and holds new requests
+# while the vLLM pod is replaced.
+gateway:
+  replicaCount: 2
+  image:
+    repository: haproxy
+    tag: "3.4.11-alpine@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25"
+    pullPolicy: IfNotPresent
+  # How long a request may wait for the pod: the longest drain, plus time to stop and start
+  holdSeconds: 1200
+  # Longest silence allowed in a reply. Above llama-swap's healthCheckTimeout (30 min).
+  replyTimeout: 1h
+  maxConnections: 2000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  # Off the GPU machine, so it stays up when that one restarts
+  nodeSelector:
+    node-type: worker
+    kubernetes.io/arch: arm64
+
+# What the old pod does before it stops
+drain:
+  # Longest wait for running replies. Folklore's take up to 12 min.
+  timeoutSeconds: 900
+  # Covers one readiness check (5s apart, 5s timeout) and the Service update after it
+  settleSeconds: 15
+
 vllm:
   port: 8000
   # Where the running vLLM process listens; Prometheus scrapes it directly. Matches the
@@ -157,13 +188,14 @@ livenessProbe:
   failureThreshold: 3
   successThreshold: 1
 
+# Also fails as soon as the pod starts draining, so keep failureThreshold at 1
 readinessProbe:
   enabled: true
   path: /health
   initialDelaySeconds: 0
   periodSeconds: 5
   timeoutSeconds: 5
-  failureThreshold: 24
+  failureThreshold: 1
   successThreshold: 1
 
 autoscaling:
@@ -217,14 +249,13 @@ tolerations: []
 
 affinity: {}
 
+# preStop is taken by the drain
 lifecycle: {}
 
 updateStrategy:
   type: "Recreate"
 
 topologySpreadConstraints: {}
-
-terminationGracePeriodSeconds: 120
 
 initContainers: []
 
