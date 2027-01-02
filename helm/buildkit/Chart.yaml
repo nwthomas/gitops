@@ -1,0 +1,4 @@
+apiVersion: v2
+name: buildkit
+description: Private rootless image builder for trusted GitHub Actions jobs
+version: 0.1.0

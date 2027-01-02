@@ -15,6 +15,121 @@ spec:
           - $gitops/helm/github-runners/values.yaml
         values: |
           githubConfigUrl: https://github.com/nwthomas/folklore
+          template:
+            metadata:
+              labels:
+                buildkit-client: "true"
+            spec:
+              securityContext:
+                fsGroup: 1001
+              # Runners have no Docker daemon. These native sidecars stand in for the
+              # Postgres service and Playwright container that Folklore's tests expect.
+              # They share the pod's network, so jobs reach them on 127.0.0.1.
+              initContainers:
+                - name: postgres
+                  image: postgres:17.6
+                  restartPolicy: Always
+                  args:
+                    - -c
+                    - listen_addresses=127.0.0.1
+                    # Throwaway test data. Trade durability for speed.
+                    - -c
+                    - fsync=off
+                    - -c
+                    - synchronous_commit=off
+                    - -c
+                    - full_page_writes=off
+                  env:
+                    - name: POSTGRES_USER
+                      value: folklore
+                    - name: POSTGRES_PASSWORD
+                      value: folklore
+                    - name: POSTGRES_DB
+                      value: folklore
+                    - name: PGDATA
+                      value: /var/lib/postgresql/data/pgdata
+                  securityContext:
+                    runAsUser: 999
+                    runAsGroup: 999
+                    allowPrivilegeEscalation: false
+                    capabilities:
+                      drop: [ALL]
+                  # The runner starts once the database accepts connections.
+                  startupProbe:
+                    exec:
+                      command: [pg_isready, -h, 127.0.0.1, -U, folklore]
+                    periodSeconds: 1
+                    failureThreshold: 60
+                  resources:
+                    requests:
+                      cpu: 50m
+                      memory: 256Mi
+                    limits:
+                      memory: 1Gi
+                      ephemeral-storage: 2Gi
+                  volumeMounts:
+                    - name: postgres-data
+                      mountPath: /var/lib/postgresql/data
+                    - name: postgres-run
+                      mountPath: /var/run/postgresql
+                # Keep the image and package in step with @playwright/test in Folklore.
+                - name: playwright
+                  image: mcr.microsoft.com/playwright:v1.64.0-noble
+                  restartPolicy: Always
+                  # launch-server starts one Chromium with fixed flags. Remote clients can't
+                  # pass launch flags, so the voice tests' fake microphone is set here.
+                  command: [/bin/sh, -ec]
+                  args:
+                    - |
+                      cat > /tmp/launch-server.json <<'JSON'
+                      {"host": "127.0.0.1", "port": 3000, "wsPath": "/", "headless": true,
+                       "args": ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]}
+                      JSON
+                      exec npx -y playwright@1.64.0 launch-server --browser chromium --config /tmp/launch-server.json
+                  workingDir: /home/pwuser
+                  securityContext:
+                    runAsUser: 1001
+                    runAsGroup: 1001
+                    allowPrivilegeEscalation: false
+                    capabilities:
+                      drop: [ALL]
+                  resources:
+                    requests:
+                      cpu: 50m
+                      memory: 256Mi
+                    limits:
+                      memory: 2Gi
+                      ephemeral-storage: 1Gi
+                  volumeMounts:
+                    - name: playwright-shm
+                      mountPath: /dev/shm
+              volumes:
+                - name: buildkit-client
+                  secret:
+                    secretName: buildkit-client
+                    defaultMode: 0440
+                    # Ordinary CI can still start while cert-manager issues the certificate.
+                    optional: true
+                # Same RAM volumes as helm/github-runners/values.yaml.
+                - name: work
+                  emptyDir:
+                    medium: Memory
+                    sizeLimit: 5Gi
+                - name: bun
+                  emptyDir:
+                    medium: Memory
+                    sizeLimit: 2Gi
+                - name: postgres-data
+                  emptyDir:
+                    sizeLimit: 2Gi
+                - name: postgres-run
+                  emptyDir:
+                    sizeLimit: 16Mi
+                # Chromium needs more shared memory than the container default.
+                - name: playwright-shm
+                  emptyDir:
+                    medium: Memory
+                    sizeLimit: 1Gi
     - repoURL: https://github.com/nwthomas/gitops.git
       targetRevision: main
       ref: gitops

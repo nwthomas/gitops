@@ -1,0 +1,17 @@
+image: moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
+nodeSelector:
+  node-type: worker
+  kubernetes.io/arch: arm64
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+  limits:
+    memory: 8Gi
+
+maxParallelism: 2
+cache:
+  storageClass: longhorn
+  size: 100Gi
+  maxUsedSpace: 70GB

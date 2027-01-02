@@ -1,0 +1,58 @@
+# The CA lives in cert-manager's cluster resource namespace. Only the leaf
+# certificates are mounted in the builder and runner namespaces.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-ca
+  namespace: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  secretName: buildkit-ca
+  commonName: buildkit-ca
+  isCA: true
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  issuerRef:
+    kind: ClusterIssuer
+    name: cert-manager-issuers-app-selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: buildkit-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  ca:
+    secretName: buildkit-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: buildkit-server
+  dnsNames:
+    - buildkit.{{ .Release.Namespace }}.svc
+  usages: [server auth]
+  issuerRef:
+    kind: ClusterIssuer
+    name: buildkit-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-client
+  namespace: arc-runners
+spec:
+  secretName: buildkit-client
+  commonName: arc-runners
+  usages: [client auth]
+  issuerRef:
+    kind: ClusterIssuer
+    name: buildkit-ca

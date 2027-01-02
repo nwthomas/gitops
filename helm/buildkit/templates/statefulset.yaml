@@ -1,0 +1,99 @@
+# One writer per cache. A StatefulSet hands the same Longhorn claim to its replacement.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: buildkit
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildkit.labels" . | nindent 4 }}
+spec:
+  serviceName: buildkit
+  replicas: 1
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "buildkit.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "buildkit.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: buildkitd
+          image: {{ .Values.image }}
+          # RootlessKit maps subordinate IDs and mounts filesystems in a user namespace.
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+              add: [SETUID, SETGID]
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              readlink /certs/..data > /tmp/tls-generation
+              exec rootlesskit buildkitd --config /etc/buildkit/buildkitd.toml \
+                --addr unix:///run/user/1000/buildkit/buildkitd.sock --addr tcp://0.0.0.0:1234 \
+                --tlscacert /certs/ca.crt --tlscert /certs/tls.crt --tlskey /certs/tls.key
+          ports:
+            - name: grpc
+              containerPort: 1234
+          readinessProbe:
+            exec:
+              command: [buildctl, debug, workers]
+            timeoutSeconds: 5
+          # BuildKit loads its TLS keypair at startup. Reload after cert-manager renews it.
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - test "$(readlink /certs/..data)" = "$(cat /tmp/tls-generation)" && buildctl debug workers
+            initialDelaySeconds: 60
+            periodSeconds: 60
+            timeoutSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/buildkit
+              readOnly: true
+            - name: tls
+              mountPath: /certs
+              readOnly: true
+            - name: cache
+              mountPath: /home/user/.local/share/buildkit
+      volumes:
+        - name: config
+          configMap:
+            name: buildkit
+        - name: tls
+          secret:
+            secretName: buildkit-server
+            defaultMode: 0440
+  volumeClaimTemplates:
+    - metadata:
+        name: cache
+      spec:
+        storageClassName: {{ .Values.cache.storageClass }}
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.cache.size }}

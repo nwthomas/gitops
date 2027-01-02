@@ -44,16 +44,41 @@ template:
       runAsUser: 1001
       seccompProfile:
         type: RuntimeDefault
+    # Registrations that override volumes must keep work and bun.
+    # Only approved scale sets replace this empty volume with a client certificate.
+    volumes:
+      - name: buildkit-client
+        emptyDir: {}
+      # Worker disks are microSD cards. Keep the job workspace, tool cache and
+      # Bun cache in RAM. Files written here count against the runner's memory limit.
+      - name: work
+        emptyDir:
+          medium: Memory
+          sizeLimit: 5Gi
+      - name: bun
+        emptyDir:
+          medium: Memory
+          sizeLimit: 2Gi
     containers:
       - name: runner
         image: ghcr.io/actions/actions-runner:2.339.1
         command: ["/home/runner/run.sh"]
         securityContext: *restricted
+        volumeMounts:
+          - name: buildkit-client
+            mountPath: /etc/buildkit-client
+            readOnly: true
+          - name: work
+            mountPath: /home/runner/_work
+          - name: bun
+            mountPath: /home/runner/.bun
         resources:
           requests:
-            cpu: "1"
-            memory: 2Gi
-            ephemeral-storage: 2Gi
-          limits:
+            # Jobs use every core they can get. Reserving 1.5 keeps heavy jobs on
+            # separate Pis, so they don't slow each other past test timeouts.
+            cpu: 1500m
             memory: 4Gi
-            ephemeral-storage: 10Gi
+            ephemeral-storage: 1Gi
+          limits:
+            memory: 10Gi
+            ephemeral-storage: 4Gi

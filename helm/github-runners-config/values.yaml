@@ -2,9 +2,10 @@
 encryptedData: {}
 
 # All registrations share this quota. Listeners run separately in arc-system.
+# Sized for eight Folklore runners with their Postgres and Playwright sidecars.
 quota:
   pods: "8"
-  requests.cpu: "8"
-  requests.memory: 16Gi
-  limits.memory: 32Gi
-  limits.ephemeral-storage: 80Gi
+  requests.cpu: "13"
+  requests.memory: 36Gi
+  limits.memory: 104Gi
+  limits.ephemeral-storage: 56Gi

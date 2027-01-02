@@ -542,7 +542,7 @@ Don't add the sandbox host or its app previews to the tunnel. Previews have no l
 
 [Actions Runner Controller](https://docs.github.com/en/actions/concepts/runners/actions-runner-controller) (ARC) keeps a listener in `arc-system` for each registered private repo. Listeners connect out to GitHub over HTTPS. Leave Cloudflare Tunnel and Traefik unchanged.
 
-Each job gets a fresh ARM64 pod in `arc-runners`. Each registration scales from zero to eight workers. The namespace quota caps all repos together at eight pods. If several repos request more at once, Kubernetes can reject extra pods until capacity frees up. Review ARC events before raising the quota.
+Each job gets a fresh ARM64 pod in `arc-runners`. Each runner reserves 1.5 CPUs, so at most one heavy job runs on each 4-core Pi. With the current workloads that means about five run at once, and the rest wait for a free Pi. Each registration scales from zero to eight workers. The namespace quota caps all repos together at eight pods. If several repos request more at once, Kubernetes can reject extra pods until capacity frees up. Review ARC events before raising the quota.
 
 ### Set up or rotate the shared credential
 
@@ -589,9 +589,7 @@ Each personal repository needs its own scale set and listener. They share the `g
 
 ### Verify a runner
 
-In Folklore, run **Check homelab runner** on `main` from Actions. After it passes and the pod disappears, set the repository variable `HOMELAB_RUNNERS` to `true`. Delete the variable to move new runs back to `graphide`.
-
-For other repos, save this manual workflow as `.github/workflows/runner-check.yml` and run it from Actions.
+To check a new registration, save this manual workflow as `.github/workflows/runner-check.yml` in the repo and run it from Actions. Delete it once it passes.
 
 ```yaml
 name: Check homelab runner
@@ -617,7 +615,26 @@ kubectl --context home -n arc-runners get pods --watch
 
 Expect a controller and listener in `arc-system`. The worker should appear for the job and disappear afterward. The network policy permits DNS and public IPv4 HTTPS. Verify policy enforcement on the cluster before trusting it with builds. Workflows can still send data to public HTTPS endpoints.
 
-Use the [shared label](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/use-arc-in-a-workflow#using-labels-to-target-runner-scale-sets) for trusted jobs that run directly on Linux ARM64. Folklore installs its build tools without sudo. Only pushes to `main` move change detection, type checks, linting, unit tests and web builds to the cluster. Keep Docker builds, service containers and browser container jobs on their current runners. Update the pinned runner image in `helm/github-runners/values.yaml` promptly when GitHub releases a new version.
+Use the [shared label](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/use-arc-in-a-workflow#using-labels-to-target-runner-scale-sets) for trusted jobs that run directly on Linux ARM64. Folklore installs its build tools without sudo. All of its workflows run here, pull requests included, so keep the repo private. Runners have no Docker daemon, so `services:` and `container:` jobs do not work. Instead, Folklore's registration adds two native sidecars to each runner pod: Postgres 17.6 and a Playwright 1.64.0 browser server, both on `127.0.0.1`. Keep their versions in step with Folklore's tests. The namespace quota includes them. Worker disks are microSD cards, so each runner keeps its job workspace (`/home/runner/_work`, including the tool cache) and `~/.bun` in RAM. That memory counts against the runner's 10 GiB limit. A registration that overrides `template.spec.volumes` must keep the `work` and `bun` volumes. Update the pinned runner image in `helm/github-runners/values.yaml` promptly when GitHub releases a new version.
+
+### Image builder
+
+Runners have no Docker daemon. Trusted image builds use Buildx's [remote driver](https://docs.docker.com/build/builders/drivers/remote/) to reach one rootless BuildKit pod in the `buildkit` namespace. It builds ARM64 natively and AMD64 under QEMU emulation, which is much slower for heavy builds such as a kernel. Its 100 GiB Longhorn volume keeps the layer cache between jobs.
+
+The builder is the one exception to the restricted pod settings. RootlessKit needs `SETUID` and `SETGID`, privilege escalation for its ID-mapping helpers, and unconfined seccomp and AppArmor. It is not privileged and has no host mounts or Kubernetes token. Build steps can still interfere with the builder process, so only trusted pushes from approved repos may use it. Never route pull request builds to it.
+
+cert-manager issues a private CA in `cert-manager`, a server certificate in `buildkit` and a client certificate in `arc-runners`. BuildKit rejects connections without a client certificate signed by that CA. Network policies admit only runner pods labelled `buildkit-client: "true"`. The builder itself may reach DNS and public HTTP and HTTPS. The builder restarts itself after cert-manager renews its certificate.
+
+1. After merging, sync `root-app`, then `buildkit-namespace-app`, then `buildkit-app`. Wait for the certificates and the `buildkit-0` pod to become ready.
+2. Sync `arc-folklore-app` so new runner pods mount the client certificate.
+3. Folklore's image workflow connects with Buildx's remote driver to `tcp://buildkit.buildkit.svc:1234`, using the certificates mounted at `/etc/buildkit-client`.
+
+To give another trusted repo access, copy the `buildkit-client` label, `fsGroup` and certificate volume from `arc-folklore-app.yaml` into its registration.
+
+```bash
+kubectl --context home -n buildkit get certificate,pods,pvc
+kubectl --context home -n buildkit logs buildkit-0
+```
 
 ## Storage
 

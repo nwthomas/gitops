@@ -1,0 +1,22 @@
+# NetworkPolicies are additive. Leave the shared runner policy unchanged.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkit-client
+  namespace: arc-runners
+spec:
+  podSelector:
+    matchLabels:
+      buildkit-client: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "buildkit.labels" . | nindent 14 }}
+      ports:
+        - port: 1234
+          protocol: TCP

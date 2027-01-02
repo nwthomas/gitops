@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkit
+  namespace: {{ .Release.Namespace }}
+data:
+  buildkitd.toml: |
+    root = "/home/user/.local/share/buildkit/state"
+    [worker.oci]
+      enabled = true
+      rootless = true
+      noProcessSandbox = true
+      # The image includes buildkit-qemu-x86_64. Leave host binfmt settings alone.
+      platforms = ["linux/arm64", "linux/amd64"]
+      snapshotter = "overlayfs"
+      max-parallelism = {{ .Values.maxParallelism }}
+      gc = true
+      maxUsedSpace = {{ .Values.cache.maxUsedSpace | quote }}
+    [worker.containerd]
+      enabled = false
+    [cdi]
+      disabled = true
