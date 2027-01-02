@@ -10,6 +10,9 @@ metadata:
 spec:
   imageName: {{ .Values.image }}
   instances: {{ .Values.instances }}
+  # Updates finish by handing over to an updated standby, which stops writes for less time than a restart.
+  # Change the image and the Postgres settings in separate syncs: CloudNativePG refuses both at once.
+  primaryUpdateMethod: switchover
 
   bootstrap:
     initdb:

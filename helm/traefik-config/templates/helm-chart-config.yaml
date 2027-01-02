@@ -9,3 +9,25 @@ spec:
     service:
       annotations:
         metallb.io/loadBalancerIPs: {{ .Values.loadBalancerIP | quote }}
+    # Every *.nathanthomas.internal name goes through Traefik, so one copy is always up
+    deployment:
+      replicas: 2
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+    # A stopping copy still takes new requests for 5 seconds, until every node sends them to the other one
+    ports:
+      web:
+        transport:
+          lifeCycle:
+            requestAcceptGraceTimeout: 5
+            graceTimeOut: 30
+      websecure:
+        transport:
+          lifeCycle:
+            requestAcceptGraceTimeout: 5
+            graceTimeOut: 30

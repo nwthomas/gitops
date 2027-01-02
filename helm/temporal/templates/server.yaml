@@ -7,9 +7,13 @@ metadata:
     {{- include "temporal.selectorLabels" "temporal" | nindent 4 }}
 spec:
   replicas: 1
-  # Two servers at once would open twice the database connections.
+  # The new server joins the old one and takes over before it stops, so workflows never wait for a deploy.
+  # Both hold database connections meanwhile.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       {{- include "temporal.selectorLabels" "temporal" | nindent 6 }}
@@ -72,6 +76,11 @@ spec:
             tcpSocket:
               port: grpc
             periodSeconds: 20
+          # Keeps answering until every node has stopped sending new connections here
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}
           securityContext:

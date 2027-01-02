@@ -25,3 +25,13 @@ jobs:
             echo "Linting ${dir}"
             helm lint $dir
           done
+      # Recreate stops the old pod before the new one starts, so the app goes down on every deploy.
+      # vLLM needs the whole GPU, and Grafana's database is a file on a disk, so neither can overlap yet.
+      # Longhorn's chart is someone else's.
+      - name: Check that deploys don't stop apps first
+        run: |
+          if grep -rnE "^[^#]*type: [\"']?Recreate\b" helm --include='*.yaml' --include='*.tpl' \
+            --exclude-dir=longhorn | grep -vE '^helm/(vllm/values|grafana/templates/deployment)\.yaml:'; then
+            echo "::error::Use RollingUpdate, or add an exception here that says why it can't work"
+            exit 1
+          fi

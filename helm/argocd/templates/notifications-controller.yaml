@@ -98,7 +98,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: argocd-notifications-controller
   strategy:
-    type: Recreate
+    type: RollingUpdate
   template:
     metadata:
       labels:
