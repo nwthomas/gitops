@@ -31,11 +31,11 @@ llamaSwap:
     models:
       # beanscrack NVFP4 quant: NVFP4 experts + FP8 attention, tested on vLLM/SM120.
       # The ~20 GB FP8 n-gram table lives in pinned host RAM (vLLM default), leaving ~25 GB on the GPU.
-      # KV cache dtype comes from the checkpoint's hf_quant_config.json.
-      # 262144 @ 0.95 crash-looped at startup, most likely the KV pool coming in under 262144
-      # tokens. 0.95 now makes room for CUDA graphs, and max-num-seqs keeps those few.
-      # To raise max-model-len, first read the
-      # "GPU KV cache size: N tokens" line in the vLLM startup logs and stay under N.
+      # The 4-bit KV cache overrides the checkpoint's FP8 one, which held only 187,017 tokens.
+      # It trades some precision for a longer context. To go back, drop --kv-cache-dtype and
+      # set --max-model-len 131072.
+      # max-model-len auto picks the largest context that fits; the startup logs show the value.
+      # 0.95 makes room for CUDA graphs, and max-num-seqs keeps those few.
       qwen4-35b-a3b:
         name: Qwen4 35B A3B
         proxy: http://127.0.0.1:8001
@@ -47,7 +47,8 @@ llamaSwap:
           --served-model-name qwen4-35b-a3b
           --trust-remote-code
           --tensor-parallel-size 1
-          --max-model-len 131072
+          --max-model-len auto
+          --kv-cache-dtype nvfp4
           --max-num-seqs 8
           --gpu-memory-utilization 0.95
           --enable-prefix-caching
