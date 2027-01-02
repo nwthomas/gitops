@@ -1,0 +1,67 @@
+# Reports how many changes Folklore's Valkey carries and who is listening. Valkey has no metrics page of its own, so
+# this asks it over the network. It's made for Redis, which is why every metric starts with redis_.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: valkey-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey-exporter
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        node-type: worker
+      containers:
+        - name: valkey-exporter
+          image: docker.io/oliver006/redis_exporter:v1.101.1
+          args:
+            - --redis.addr=redis://folklore-valkey.applications.svc:6379
+            # Leaves out the exporter's own numbers and a histogram per command, which no dashboard uses
+            - --redis-only-metrics
+            - --exclude-latency-histogram-metrics
+          ports:
+            - name: metrics
+              containerPort: 9121
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 59000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: valkey-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: valkey-exporter
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-exporter
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+      relabelings:
+        # Names the server rather than the exporter's address, which changes on every restart
+        - targetLabel: instance
+          replacement: folklore-valkey
