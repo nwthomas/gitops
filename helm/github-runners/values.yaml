@@ -1,0 +1,59 @@
+githubConfigSecret: github-runners
+
+# GitHub registrations have distinct names but workflows use the same label.
+scaleSetLabels: [homelab-arm64]
+minRunners: 0
+maxRunners: 8
+
+# Argo CD renders Helm offline, so ARC cannot discover the controller using lookup.
+controllerServiceAccount:
+  namespace: arc-system
+  name: arc-controller
+
+listenerTemplate:
+  spec:
+    nodeSelector: &workers
+      node-type: worker
+      kubernetes.io/arch: arm64
+    enableServiceLinks: false
+    securityContext:
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+      - name: listener
+        securityContext: &restricted
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 256Mi
+
+template:
+  spec:
+    nodeSelector: *workers
+    automountServiceAccountToken: false
+    enableServiceLinks: false
+    securityContext:
+      runAsNonRoot: true
+      # The image sets USER by name. Kubelet needs a numeric UID to verify it.
+      runAsUser: 1001
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:2.339.1
+        command: ["/home/runner/run.sh"]
+        securityContext: *restricted
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+            ephemeral-storage: 2Gi
+          limits:
+            memory: 4Gi
+            ephemeral-storage: 10Gi

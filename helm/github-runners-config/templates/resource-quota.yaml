@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: github-runners
+  namespace: {{ .Release.Namespace }}
+spec:
+  hard:
+    {{- toYaml .Values.quota | nindent 4 }}

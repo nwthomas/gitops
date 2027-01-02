@@ -13,7 +13,8 @@ If you want to implement this for yourself, please follow the [setup document](.
 ## Features
 
 - App-of-apps: A root Argo CD Application deployment schema which recursively manages child apps
-- Namespace deployments: `argocd`, `cert-manager`, `cnpg-system`, `kube-system`, `logging`, `longhorn-system`, `metallb-system`, `monitoring`, and `applications`
+- Namespace deployments: `arc-system`, `arc-runners`, `argocd`, `cert-manager`, `cnpg-system`, `kube-system`, `logging`, `longhorn-system`, `metallb-system`, `monitoring`, and `applications`
+- GitHub Actions runners: Up to eight disposable ARM64 workers for selected private repositories, scaling to zero when idle
 - Cert-manager: X.509 certificate management for Kubernetes
 - CloudNativePG: Postgres clusters, with Folklore's database as the first
 - Longhorn: Distributed on-prem file storage with multiple storage classes
@@ -40,6 +41,8 @@ Work for this repository is housed in this [Trello board](https://trello.com/b/H
 ├── argocd/                                      # ArgoCD application definitions
 │   ├── apps/                                    # Application-level deployments
 │   │   ├── applications/                        #
+│   │   ├── arc-runners/                         # Shared limits and one registration per private repo
+│   │   ├── arc-system/                          # Actions Runner Controller
 │   │   ├── argocd/                              #
 │   │   ├── cert-manager/                        #
 │   │   ├── cnpg-system/                         #
@@ -51,10 +54,13 @@ Work for this repository is housed in this [Trello board](https://trello.com/b/H
 │   ├── namespaces/                              # Namespace-level deployments
 │   └── root/                                    # Root ArgoCD application deployment
 ├── helm/                                        # Helm charts
+│   ├── arc-controller/                          # Controller values
 │   ├── argocd/                                  #
 │   ├── cert-manager/                            #
 │   ├── folklore/                                #
 │   ├── folklore-postgres/                       #
+│   ├── github-runners/                          # Shared scale set values
+│   ├── github-runners-config/                   # Shared sealed credential, network policy and quota
 │   ├── grafana/                                 #
 │   ├── longhorn/                                #
 │   ├── metallb-config/                          #

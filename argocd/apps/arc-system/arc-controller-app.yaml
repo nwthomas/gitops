@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: arc-controller-app
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: ghcr.io/actions/actions-runner-controller-charts
+      chart: gha-runner-scale-set-controller
+      targetRevision: 0.15.1
+      helm:
+        valueFiles:
+          - $gitops/helm/arc-controller/values.yaml
+    - repoURL: https://github.com/nwthomas/gitops.git
+      targetRevision: main
+      ref: gitops
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: arc-system
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      # ARC's CRDs exceed the last-applied annotation size limit.
+      - ServerSideApply=true

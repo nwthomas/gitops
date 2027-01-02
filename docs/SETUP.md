@@ -517,12 +517,7 @@ Some things on the internet need to reach an app, such as GitHub sending webhook
 The domain's DNS has to be on Cloudflare. Then:
 
 1. In Cloudflare's Zero Trust dashboard, create a tunnel of the Cloudflared type. Copy its token from the install command, which is the long text starting with `ey`.
-2. Add the token to the file from [Folklore's Secrets](#folklores-secrets) as `CLOUDFLARE_TUNNEL_TOKEN=<token>`, and seal it:
-
-   ```bash
-   node scripts/seal-folklore-secrets.mjs cloudflare-tunnel ~/.config/folklore/cluster.env
-   ```
-
+2. Follow [Folklore's Secrets](#folklores-secrets) to seal the token for `cloudflare-tunnel` in `applications`. Store the ciphertext under `tunnel.sealedSecret.encryptedData.token` in `helm/cloudflare-tunnel/sealed-values.yaml`.
 3. Commit and push, then sync `applications-app` and `cloudflare-tunnel-app`. The tunnel should then say `Healthy` in Cloudflare.
 4. Add a public hostname to the tunnel for each thing to expose. Give it a path unless the whole app should be public. For Folklore's webhooks:
    - Hostname: the public name in the GitHub App's webhook URL. Delete that name's old DNS record first, if it has one.
@@ -542,6 +537,87 @@ The [tunnel](#public-access-with-a-cloudflare-tunnel) has to be working first. T
 3. In the GitHub App, add the callback URL `https://<name>/api/v1/auth/github/callback`, and set the Setup URL to `https://<name>/api/v1/installations/setup`.
 
 Don't add the sandbox host or its app previews to the tunnel. Previews have no login.
+
+## GitHub Actions runners
+
+[Actions Runner Controller](https://docs.github.com/en/actions/concepts/runners/actions-runner-controller) (ARC) keeps a listener in `arc-system` for each registered private repo. Listeners connect out to GitHub over HTTPS. Leave Cloudflare Tunnel and Traefik unchanged.
+
+Each job gets a fresh ARM64 pod in `arc-runners`. Each registration scales from zero to eight workers. The namespace quota caps all repos together at eight pods. If several repos request more at once, Kubernetes can reject extra pods until capacity frees up. Review ARC events before raising the quota.
+
+### Set up or rotate the shared credential
+
+All registrations in `arc-runners` reference the `github-runners` Secret. The controller reads it and gives each runner a short-lived job registration. The GitHub token stays out of the worker pod.
+
+1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) owned by `nwthomas`. Grant repository **Administration → Read and write** as required by [GitHub's ARC authentication guide](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/authenticate-to-the-api#authenticating-arc-with-a-fine-grained-personal-access-token). The shared token covers all repositories on this account. Limiting it to selected repositories reduces the impact of a leak. Set an expiry and plan to rotate it before then.
+2. Save the token in a private file outside the repo with mode `600` and no trailing newline. Use the same Secret name and namespace for every rotation. With the `home` context and `kubeseal`, run the following from the repo root.
+
+   ```bash
+   sealed=$(kubeseal --context home --controller-name sealed-secrets \
+     --controller-namespace kube-system --raw --scope strict \
+     --namespace arc-runners --name github-runners \
+     --from-file="$HOME/.config/folklore/arc-token") &&
+     printf 'encryptedData:\n  github_token: "%s"\n' "$sealed" > helm/github-runners-config/sealed-values.yaml
+   ```
+
+3. Validate the encrypted credential before committing it.
+
+   ```bash
+   helm template github-runners-config-app helm/github-runners-config -n arc-runners \
+     -f helm/github-runners-config/sealed-values.yaml --show-only templates/sealed-secret.yaml |
+     kubeseal --context home --controller-name sealed-secrets --controller-namespace kube-system --validate
+   ```
+
+4. Commit only the sealed values. On rotation, sync `github-runners-config-app` and verify the listeners before revoking the old token.
+
+### Deploy the first registration
+
+Once the changes are on `main`, manually sync the apps in Argo CD in order.
+
+1. Sync `root-app`, then `arc-runners-namespace-app` and `arc-system-namespace-app`.
+2. Sync `github-runners-config-app`. Confirm the shared SealedSecret is healthy and the network policy and quota exist in `arc-runners`.
+3. Sync `arc-controller-app`. Wait for the CRDs and controller to become healthy.
+4. Sync `arc-folklore-app` and verify its listener.
+
+### Add another private repository
+
+Each personal repository needs its own scale set and listener. They share the `github-runners` credential, settings and eight-pod quota.
+
+1. Confirm the repo is private, only trusted contributors can run workflows, and the shared token has access. The repo URL will be visible in this public Git repository.
+2. Copy `argocd/apps/arc-runners/arc-folklore-app.yaml` to `argocd/apps/arc-runners/arc-<repo>-app.yaml`. Pick a unique lowercase name with hyphens.
+3. Set `metadata.name` to the filename without `.yaml`, `helm.releaseName` to `arc-<repo>` (at most 45 characters), and `githubConfigUrl` to the repo URL. Keep the shared values file and Secret unchanged.
+4. After merging, sync `arc-runners-namespace-app`, then the new app. If the repo is renamed, update `githubConfigUrl` and keep the release and Application names. Remove the registration before making a repo public. Keep untrusted pull requests on hosted runners.
+
+### Verify a runner
+
+In Folklore, run **Check homelab runner** on `main` from Actions. After it passes and the pod disappears, set the repository variable `HOMELAB_RUNNERS` to `true`. Delete the variable to move new runs back to `graphide`.
+
+For other repos, save this manual workflow as `.github/workflows/runner-check.yml` and run it from Actions.
+
+```yaml
+name: Check homelab runner
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: [homelab-arm64]
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "$(uname -m)" = aarch64
+          test "$(id -u)" != 0
+          test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+          test ! -S /var/run/docker.sock
+```
+
+```bash
+kubectl --context home -n arc-system get pods
+kubectl --context home -n arc-runners get autoscalingrunnersets
+kubectl --context home -n arc-runners get pods --watch
+```
+
+Expect a controller and listener in `arc-system`. The worker should appear for the job and disappear afterward. The network policy permits DNS and public IPv4 HTTPS. Verify policy enforcement on the cluster before trusting it with builds. Workflows can still send data to public HTTPS endpoints.
+
+Use the [shared label](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/use-arc-in-a-workflow#using-labels-to-target-runner-scale-sets) for trusted jobs that run directly on Linux ARM64. Folklore installs its build tools without sudo. Only pushes to `main` move change detection, type checks, linting, unit tests and web builds to the cluster. Keep Docker builds, service containers and browser container jobs on their current runners. Update the pinned runner image in `helm/github-runners/values.yaml` promptly when GitHub releases a new version.
 
 ## Storage
 
@@ -862,14 +938,11 @@ kubectl delete pod -n kube-system -l name=sealed-secrets-controller
 
 ### Folklore's Secrets
 
-Folklore's apps read their secrets from sealed value files in `helm/folklore/`, and Temporal and the Cloudflare tunnel from `sealed-values.yaml` in their own charts. A script makes them, giving each app only the settings it needs.
+Folklore's apps read their secrets from sealed value files in `helm/folklore/`, and Temporal and the Cloudflare tunnel from `sealed-values.yaml` in their own charts. Give each app only the settings it needs.
 
 First, make a file outside this repo for details that don't belong in a public one, such as `~/.config/folklore/cluster.env`:
 
 ```bash
-# The machine to run kubeseal on over SSH
-KUBESEAL_SSH_HOST=<control plane node>
-
 # The sandbox host's name, LAN address, and internet-facing network interface
 FOLKLORE_HOST_ID=<name>
 FOLKLORE_HOST_ADDRESS=<IP address>
@@ -879,11 +952,15 @@ FOLKLORE_HOST_DESKTOP_PORT=<port>
 FOLKLORE_SANDBOX_HOSTS=<IP address>
 ```
 
-Then run the script with Node 24, naming `postgres`, `folklore`, `sandbox-host`, `temporal`, `cloudflare-tunnel`, or `all`. Later files override earlier ones:
+Use `kubeseal` with the Secret name from each chart's template and the destination namespace. To encrypt a single value, put it in a private file outside the repo with no trailing newline. For example, for the tunnel token, run the following command.
 
 ```bash
-node scripts/seal-folklore-secrets.mjs all ../folklore/.env ~/.config/folklore/cluster.env
+kubeseal --context home --controller-name sealed-secrets --controller-namespace kube-system \
+  --raw --scope strict --namespace applications --name cloudflare-tunnel \
+  --from-file="$HOME/.config/folklore/tunnel-token"
 ```
+
+Sealed values are bound to the exact Secret name and namespace. Preserve the keys and nesting in the values files and commit only ciphertext.
 
 The sandbox host runs on the node with this label:
 
@@ -891,7 +968,7 @@ The sandbox host runs on the node with this label:
 kubectl label node <node name> folklore/sandbox-host=true
 ```
 
-Commit the files the script writes, and Argo CD creates each secret before the pods that use it.
+Sync the affected apps in Argo CD after the sealed values reach `main`.
 
 ### Temporal
 
@@ -914,12 +991,7 @@ To create it:
    printf 'FOLKLORE_DB_PASSWORD=%s\nTEMPORAL_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" >> ~/.config/folklore/cluster.env
    ```
 
-3. Seal them with the storage's address and keys, then commit and push the result:
-
-   ```bash
-   node scripts/seal-folklore-secrets.mjs postgres ../folklore/.env ~/.config/folklore/cluster.env
-   ```
-
+3. Seal the passwords and storage credentials for their respective Secrets as described in [Folklore's Secrets](#folklores-secrets). Commit and push `helm/folklore/postgres-sealed-values.yaml`.
 4. In Argo CD, sync `root-app`, `cnpg-system-namespace-app`, `cnpg-operator-app`, and `cnpg-backup-plugin-app`. Then sync `applications-app` and `folklore-postgres-app`.
 5. Wait for the cluster to say `Cluster in healthy state` and the first backup to say `completed`:
 
@@ -933,13 +1005,9 @@ If the storage is unreachable, changes wait on the database's own disk, and coul
 
 #### Restoring a Backup
 
-You can go back to any moment since the oldest backup, which is usually one to two days ago. This restores into a second cluster, `folklore-postgres-restored`, and leaves the original alone. To choose a moment, set `targetTime` in the file first:
+You can go back to any moment since the oldest backup, which is usually one to two days ago. This restores into a second cluster, `folklore-postgres-restored`, and leaves the original alone. For a point-in-time restore, set `targetTime` in the recovery manifest before starting the restore. Supply a separate recovery manifest for this one-off operation.
 
-```bash
-kubectl apply -f scripts/restore-folklore-postgres.yaml
-```
-
-Copy what you need from it, then delete it with `kubectl delete -f`. Its volume stays in Longhorn until you delete that too.
+Copy what you need from the restored cluster before removing it. Its volume stays in Longhorn until you delete that too.
 
 If the original cluster is gone, a new one won't save backups into a folder that already has some. Give it another by adding `serverName` beside `barmanObjectName` in `helm/folklore-postgres/templates/cluster.yaml`.
 
@@ -955,11 +1023,7 @@ Temporal can start before the move, since it brings no data along. Keep `folklor
    kubectl scale deployment folklore-web folklore-worker -n applications --replicas=0
    ```
 
-2. Copy the data. The log should end with "every row count matches":
-
-   ```bash
-   kubectl apply -f scripts/copy-supabase-to-folklore-postgres.yaml
-   ```
+2. Start the one-off `folklore-copy-supabase` job using your migration manifest. Confirm the log ends with "every row count matches" before changing the database settings.
 
    ```bash
    kubectl logs -n applications -f job/folklore-copy-supabase
@@ -981,18 +1045,10 @@ Temporal can start before the move, since it brings no data along. Keep `folklor
    )
    ```
 
-   ```bash
-   for app in folklore sandbox-host temporal; do
-     node scripts/seal-folklore-secrets.mjs $app ../folklore/.env ~/.config/folklore/cluster.env
-   done
-   ```
+   Seal the updated database settings for Folklore, the sandbox host and Temporal as described in [Folklore's Secrets](#folklores-secrets).
 
 4. Commit and push, then sync `temporal-app`, `folklore-app`, and `folklore-sandbox-host-app`, in that order.
-5. Once everything works, delete the copy job:
-
-   ```bash
-   kubectl delete -f scripts/copy-supabase-to-folklore-postgres.yaml
-   ```
+5. Once everything works, remove the one-off copy job using the same migration manifest.
 
 Keep the Supabase project until a backup made after the move says `completed`. To go back, take the lines from step 3 out of the file, seal again, and sync. Anything saved after the move stays behind.
 

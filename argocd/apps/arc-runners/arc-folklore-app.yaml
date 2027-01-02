@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: arc-folklore-app
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: ghcr.io/actions/actions-runner-controller-charts
+      chart: gha-runner-scale-set
+      targetRevision: 0.15.1
+      helm:
+        releaseName: arc-folklore
+        valueFiles:
+          - $gitops/helm/github-runners/values.yaml
+        values: |
+          githubConfigUrl: https://github.com/nwthomas/folklore
+    - repoURL: https://github.com/nwthomas/gitops.git
+      targetRevision: main
+      ref: gitops
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: arc-runners

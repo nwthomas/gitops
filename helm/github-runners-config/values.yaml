@@ -1,0 +1,10 @@
+# Sealed for github-runners in the arc-runners namespace
+encryptedData: {}
+
+# All registrations share this quota. Listeners run separately in arc-system.
+quota:
+  pods: "8"
+  requests.cpu: "8"
+  requests.memory: 16Gi
+  limits.memory: 32Gi
+  limits.ephemeral-storage: 80Gi

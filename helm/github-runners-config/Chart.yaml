@@ -1,0 +1,4 @@
+apiVersion: v2
+name: github-runners-config
+description: Shared GitHub credential, limits and network isolation for ARC workers
+version: 0.1.0

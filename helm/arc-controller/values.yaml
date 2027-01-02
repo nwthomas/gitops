@@ -1,0 +1,28 @@
+serviceAccount:
+  name: arc-controller
+
+flags:
+  watchSingleNamespace: arc-runners
+  logLevel: info
+  healthProbeBindAddress: ":8081"
+
+nodeSelector:
+  node-type: worker
+  kubernetes.io/arch: arm64
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
